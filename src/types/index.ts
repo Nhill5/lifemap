@@ -68,6 +68,7 @@ export interface ChiefGoal {
   deadline: string | null           // ISO date
   status: GoalStatus
   achieved_at: string | null
+  is_primary: boolean               // the bucket's chief goal; at most one active
   created_at: string
 }
 

@@ -339,7 +339,9 @@ export function DayPage() {
   async function createRecurringSubGoal(p: AddSubmit) {
     if (!user || !p.bucketId) return
     const { data: cg } = await supabase
-      .from('chief_goals').select('id').eq('bucket_id', p.bucketId).eq('status', 'active').maybeSingle()
+      .from('chief_goals').select('id')
+      .eq('bucket_id', p.bucketId).eq('status', 'active').eq('is_primary', true)
+      .maybeSingle()
     const durationMin = p.timed ? Math.max(15, timeToMinutes(p.end) - timeToMinutes(p.start)) : null
     const { data: sg } = await supabase.from('sub_goals').insert({
       user_id: user.id,

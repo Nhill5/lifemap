@@ -5,7 +5,7 @@ import { BackBar } from '@/components/layout/BackBar'
 import { Button } from '@/components/ui/Button'
 import { Eyebrow } from '@/components/ui/Eyebrow'
 import { MeterTile, type MeterData } from '@/components/ui/MeterTile'
-import { useBucketDetail, type ChiefGoalParams, type SubGoalParams } from '@/hooks/useBucketDetail'
+import { useBucketDetail, GOAL_SOFT_CAP, type ChiefGoalParams, type SubGoalParams } from '@/hooks/useBucketDetail'
 import { useProposals, type Proposal } from '@/hooks/useProposals'
 import { useChiefGoalProgress } from '@/hooks/useChiefGoalProgress'
 import { useConsistency } from '@/hooks/useConsistency'
@@ -52,12 +52,15 @@ const pillBtn: CSSProperties = {
 /* ------------------------------------------------------------------ */
 
 function ChiefGoalEditor({
-  chiefGoal, color, onSave, onCancel,
+  chiefGoal, color, onSave, onCancel, heading = 'Chief goal', cta = 'Save chief goal',
 }: {
   chiefGoal: ChiefGoal | null
   color: string
   onSave: (p: ChiefGoalParams) => Promise<void>
   onCancel: () => void
+  /** eyebrow text — differs for the chief hero vs. a supporting goal */
+  heading?: string
+  cta?: string
 }) {
   const [title, setTitle]       = useState(chiefGoal?.title ?? '')
   const [target, setTarget]     = useState(chiefGoal?.target_value?.toString() ?? '')
@@ -82,7 +85,7 @@ function ChiefGoalEditor({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <Eyebrow>Chief goal</Eyebrow>
+      <Eyebrow>{heading}</Eyebrow>
       <input
         value={title}
         onChange={e => setTitle(e.target.value)}
@@ -111,7 +114,7 @@ function ChiefGoalEditor({
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
         <Button variant="primary" disabled={!title.trim() || saving} onClick={save} style={{ flex: 1, '--c': color } as CSSProperties}>
-          {saving ? 'Saving…' : 'Save chief goal'}
+          {saving ? 'Saving…' : cta}
         </Button>
         <Button onClick={onCancel}>Cancel</Button>
       </div>
@@ -123,7 +126,11 @@ function ChiefGoalEditor({
 /*  Outcome needle — the chief-goal pace tracker (PR #9)                */
 /* ------------------------------------------------------------------ */
 
-function OutcomeBlock({ goal, color, today }: { goal: ChiefGoal; color: string; today: string }) {
+function OutcomeBlock({ goal, color, today, compact = false }: {
+  goal: ChiefGoal; color: string; today: string
+  /** collapsed: just the needle + pace read, no logging input */
+  compact?: boolean
+}) {
   const { entries, logValue } = useChiefGoalProgress(goal.id)
   const pace = computePace(goal, entries, today)
   const [val, setVal] = useState('')
@@ -139,6 +146,29 @@ function OutcomeBlock({ goal, color, today }: { goal: ChiefGoal; color: string; 
   }
 
   const accentColor = pace.hasData ? (pace.onPace ? color : 'var(--warm)') : 'var(--text-faint)'
+
+  // Collapsed row inside "Also working on" — same hook instance, so expanding
+  // costs no extra fetch.
+  if (compact) {
+    return (
+      <div style={{ marginTop: 6 }}>
+        <div className="bd-bar" style={{ position: 'relative', height: 4 }}>
+          <i style={{ width: `${pace.pct}%`, background: accentColor }} />
+          {pace.hasData && (
+            <span style={{
+              position: 'absolute', top: -2, bottom: -2, left: `${pace.expectedPct}%`,
+              width: 2, background: 'var(--text-faint)', opacity: 0.6, borderRadius: 2,
+            }} />
+          )}
+        </div>
+        <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 5 }}>
+          {pace.hasData
+            ? <>{pace.pct}% there · <span style={{ color: accentColor, fontWeight: 600 }}>{pace.label}</span></>
+            : 'No readings logged yet'}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div style={{ marginTop: 4, marginBottom: 18 }}>
@@ -199,15 +229,68 @@ function OutcomeBlock({ goal, color, today }: { goal: ChiefGoal; color: string; 
 }
 
 /* ------------------------------------------------------------------ */
+/*  Supporting goal row — collapsed needle, expands to the full outcome  */
+/* ------------------------------------------------------------------ */
+
+function SupportingGoalRow({
+  goal, color, today, onMakeChief, onEdit, onRemove,
+}: {
+  goal: ChiefGoal
+  color: string
+  today: string
+  onMakeChief: () => void
+  onEdit: () => void
+  onRemove: () => void
+}) {
+  const [open, setOpen] = useState(false)
+
+  return (
+    <div
+      style={{
+        background: 'var(--surface)', border: '1px solid var(--line)',
+        borderRadius: 'var(--r-md)', padding: '12px 14px',
+      }}
+    >
+      <button
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        style={{
+          background: 'none', border: 'none', padding: 0, width: '100%',
+          display: 'flex', alignItems: 'baseline', justifyContent: 'space-between',
+          gap: 10, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left',
+        }}
+      >
+        <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>{goal.title}</span>
+        <span style={{ fontSize: 11, color: 'var(--text-faint)', flexShrink: 0 }}>
+          {goal.deadline ? goal.deadline : ''}{open ? '  \u2212' : '  +'}
+        </span>
+      </button>
+
+      <OutcomeBlock goal={goal} color={color} today={today} compact={!open} />
+
+      {open && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+          <button onClick={onMakeChief} style={pillBtn}>Make chief</button>
+          <button onClick={onEdit} style={pillBtn}>Edit</button>
+          <button onClick={onRemove} style={{ ...pillBtn, color: 'var(--warm)' }}>Remove</button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
 /*  Sub-goal form (add / edit)                                          */
 /* ------------------------------------------------------------------ */
 
 function SubGoalForm({
-  initial, onSave, onCancel,
+  initial, onSave, onCancel, goals,
 }: {
   initial: SubGoal | null
   onSave: (p: SubGoalParams) => Promise<void>
   onCancel: () => void
+  /** active goals in this bucket — the input can be tied to the one it serves */
+  goals: ChiefGoal[]
 }) {
   const [type, setType]       = useState<SubGoalType>(initial?.type ?? 'schedule_it')
   const [title, setTitle]     = useState(initial?.title ?? '')
@@ -220,6 +303,10 @@ function SubGoalForm({
     initial?.recurrence_time ? addMinutes(initial.recurrence_time.slice(0, 5), initial.recurrence_duration_min ?? 60) : '',
   )
   const [saving, setSaving]   = useState(false)
+  // Default a new input to the chief goal; keep an existing link on edit.
+  const [goalId, setGoalId]   = useState<string | null>(
+    initial ? initial.chief_goal_id : (goals.find(g => g.is_primary)?.id ?? null),
+  )
 
   const fixedDay = days.length > 0
   const toggleDay = (code: number) => setDays(d => d.includes(code) ? d.filter(x => x !== code) : [...d, code])
@@ -242,6 +329,7 @@ function SubGoalForm({
         recurrenceDays: type === 'schedule_it' && fixedDay ? [...days].sort() : null,
         recurrenceTime,
         recurrenceDurationMin,
+        chiefGoalId: goalId,
       })
     } finally { setSaving(false) }
   }
@@ -255,6 +343,27 @@ function SubGoalForm({
       }}
     >
       <Eyebrow>{initial ? 'Edit sub-goal' : 'New sub-goal'}</Eyebrow>
+
+      {/* Which outcome does this input serve? Only worth asking past one goal. */}
+      {goals.length > 1 && (
+        <div>
+          <label style={{ fontSize: 11, color: 'var(--text-faint)', display: 'block', marginBottom: 4 }}>
+            Serves which goal
+          </label>
+          <select
+            value={goalId ?? ''}
+            onChange={e => setGoalId(e.target.value || null)}
+            style={{ ...inputStyle, appearance: 'none' }}
+          >
+            <option value="">Bucket-level (no specific goal)</option>
+            {goals.map(g => (
+              <option key={g.id} value={g.id}>
+                {g.title}{g.is_primary ? ' · chief' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {/* Type toggle */}
       <div style={{ display: 'flex', gap: 8 }}>
@@ -470,8 +579,10 @@ export function BucketDetailPage() {
   const [editingChief, setEditingChief] = useState(false)
   const [addingSub, setAddingSub]       = useState(false)
   const [editingSubId, setEditingSubId] = useState<string | null>(null)
+  const [addingGoal, setAddingGoal]     = useState(false)
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null)
 
-  const { bucket, chiefGoal, subGoals, loading } = detail
+  const { bucket, chiefGoal, goals, supportingGoals, subGoals, loading } = detail
   const color = bucket ? `var(--${bucket.color})` : 'var(--text-faint)'
 
   if (loading) {
@@ -603,6 +714,76 @@ export function BucketDetailPage() {
         )}
       </div>
 
+      {/* Also working on — supporting goals beneath the chief (soft cap 3) */}
+      {(supportingGoals.length > 0 || chiefGoal) && (
+        <div className="reveal" style={{ '--d': '0.08s', marginTop: 16 } as CSSProperties}>
+          {supportingGoals.length > 0 && (
+            <Eyebrow style={{ marginBottom: 10, display: 'block' }}>Also working on</Eyebrow>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {supportingGoals.map(g => (
+              editingGoalId === g.id ? (
+                <div
+                  key={g.id}
+                  style={{
+                    background: 'var(--surface)', border: '1px solid var(--line-strong)',
+                    borderRadius: 'var(--r-md)', padding: 14,
+                  }}
+                >
+                  <ChiefGoalEditor
+                    chiefGoal={g}
+                    color={color}
+                    heading="Edit goal"
+                    cta="Save goal"
+                    onSave={async (p) => { await detail.updateGoal(g.id, p); setEditingGoalId(null) }}
+                    onCancel={() => setEditingGoalId(null)}
+                  />
+                </div>
+              ) : (
+                <SupportingGoalRow
+                  key={g.id}
+                  goal={g}
+                  color={color}
+                  today={today}
+                  onMakeChief={() => detail.setPrimaryGoal(g.id)}
+                  onEdit={() => setEditingGoalId(g.id)}
+                  onRemove={() => detail.deleteGoal(g.id)}
+                />
+              )
+            ))}
+          </div>
+
+          {addingGoal ? (
+            <div
+              style={{
+                background: 'var(--surface)', border: '1px solid var(--line-strong)',
+                borderRadius: 'var(--r-md)', padding: 14, marginTop: 8,
+              }}
+            >
+              {goals.length >= GOAL_SOFT_CAP && (
+                <p style={{ fontSize: 13, color: 'var(--warm)', margin: '0 0 10px', lineHeight: 1.45 }}>
+                  {goals.length} goals already live here. More outcomes means thinner
+                  attention on each — worth being sure this one earns a place.
+                </p>
+              )}
+              <ChiefGoalEditor
+                chiefGoal={null}
+                color={color}
+                heading="New goal"
+                cta="Add goal"
+                onSave={async (p) => { await detail.addGoal(p); setAddingGoal(false) }}
+                onCancel={() => setAddingGoal(false)}
+              />
+            </div>
+          ) : (
+            <button onClick={() => setAddingGoal(true)} style={{ ...pillBtn, marginTop: 10 }}>
+              + Add goal
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Workout logger entry — the most-central bucket's daily ritual (§17) */}
       {bucket.color === 'fitness' && (
         <div style={{ marginTop: 16, display: 'flex', gap: 8 }}>
@@ -644,6 +825,7 @@ export function BucketDetailPage() {
           {scheduleSubs.map(s => (
             editingSubId === s.id ? (
               <SubGoalForm
+                goals={detail.goals}
                 key={s.id}
                 initial={s}
                 onSave={async (p) => { await detail.editSubGoal(s.id, p); setEditingSubId(null) }}
@@ -673,6 +855,7 @@ export function BucketDetailPage() {
             {trackSubs.map(s => (
               editingSubId === s.id ? (
                 <SubGoalForm
+                goals={detail.goals}
                   key={s.id}
                   initial={s}
                   onSave={async (p) => { await detail.editSubGoal(s.id, p); setEditingSubId(null) }}
@@ -695,6 +878,7 @@ export function BucketDetailPage() {
       <div style={{ marginTop: 16 }}>
         {addingSub ? (
           <SubGoalForm
+                goals={detail.goals}
             initial={null}
             onSave={async (p) => { await detail.addSubGoal(p); setAddingSub(false); proposals.refetch() }}
             onCancel={() => setAddingSub(false)}

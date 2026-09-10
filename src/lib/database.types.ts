@@ -112,6 +112,7 @@ export type Database = {
           created_at: string
           deadline: string | null
           id: string
+          is_primary: boolean
           status: Database["public"]["Enums"]["goal_status"]
           target_unit: string | null
           target_value: number | null
@@ -125,6 +126,7 @@ export type Database = {
           created_at?: string
           deadline?: string | null
           id?: string
+          is_primary?: boolean
           status?: Database["public"]["Enums"]["goal_status"]
           target_unit?: string | null
           target_value?: number | null
@@ -138,6 +140,7 @@ export type Database = {
           created_at?: string
           deadline?: string | null
           id?: string
+          is_primary?: boolean
           status?: Database["public"]["Enums"]["goal_status"]
           target_unit?: string | null
           target_value?: number | null
@@ -849,6 +852,10 @@ export type Database = {
     Functions: {
       complete_onboarding: {
         Args: { p_buckets: Json }
+        Returns: undefined
+      }
+      set_primary_chief_goal: {
+        Args: { p_goal_id: string }
         Returns: undefined
       }
     }

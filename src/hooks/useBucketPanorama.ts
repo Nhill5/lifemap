@@ -7,7 +7,10 @@ import type { Bucket, ChiefGoal, SubGoal } from '@/types'
 
 export interface PanoramaBucket {
   bucket: Bucket
+  /** the chief goal (is_primary) — headline outcome for the bucket */
   chiefGoal: ChiefGoal | null
+  /** every active goal in the bucket, chief first */
+  goals: ChiefGoal[]
   subGoals: SubGoal[]
   chiefPct: number    // weekly input adherence, 0–100
   paceLabel: string
@@ -29,7 +32,8 @@ export function useBucketPanorama() {
     ;(async () => {
       const [bucketsRes, chiefRes, subRes] = await Promise.all([
         supabase.from('buckets').select('*').eq('user_id', user.id).is('archived_at', null).order('sort_order'),
-        supabase.from('chief_goals').select('*').eq('user_id', user.id).eq('status', 'active'),
+        supabase.from('chief_goals').select('*').eq('user_id', user.id).eq('status', 'active')
+          .order('is_primary', { ascending: false }).order('created_at'),
         supabase.from('sub_goals').select('*').eq('user_id', user.id).eq('status', 'active'),
       ])
       if (cancelled) return
@@ -57,7 +61,9 @@ export function useBucketPanorama() {
       }
 
       const panorama: PanoramaBucket[] = buckets.map(bucket => {
-        const chiefGoal = chiefs.find(c => c.bucket_id === bucket.id) ?? null
+        // Query is ordered chief-first, so [0] is the chief when one exists.
+        const bucketGoals = chiefs.filter(c => c.bucket_id === bucket.id)
+        const chiefGoal = bucketGoals.find(c => c.is_primary) ?? null
         const subGoals = subs.filter(s => s.bucket_id === bucket.id)
         const target = subGoals
           .filter(s => s.type === 'schedule_it' && s.cadence_per_week)
@@ -69,13 +75,14 @@ export function useBucketPanorama() {
         if (target > 0) {
           chiefPct = Math.min(100, Math.round((done / target) * 100))
           paceLabel = `${done} / ${target} this week`
-        } else if (chiefGoal?.deadline) {
-          paceLabel = daysLeftLabel(chiefGoal.deadline, today)
         } else {
-          paceLabel = 'No cadence yet'
+          // Chief's deadline leads; otherwise the soonest deadline in the bucket.
+          const deadline = chiefGoal?.deadline
+            ?? bucketGoals.map(g => g.deadline).filter((d): d is string => !!d).sort()[0]
+          paceLabel = deadline ? daysLeftLabel(deadline, today) : 'No cadence yet'
         }
 
-        return { bucket, chiefGoal, subGoals, chiefPct, paceLabel }
+        return { bucket, chiefGoal, goals: bucketGoals, subGoals, chiefPct, paceLabel }
       })
 
       setRows(panorama)
