@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToday } from '@/hooks/useToday'
@@ -23,6 +23,8 @@ export function useBucketPanorama() {
 
   const [rows, setRows] = useState<PanoramaBucket[]>([])
   const [loading, setLoading] = useState(true)
+  const [tick, setTick] = useState(0)
+  const refetch = useCallback(() => setTick(t => t + 1), [])
 
   useEffect(() => {
     if (!user) { setLoading(false); return }
@@ -90,9 +92,9 @@ export function useBucketPanorama() {
     })()
 
     return () => { cancelled = true }
-  }, [user, today, start, end])
+  }, [user, today, start, end, tick])
 
-  return { rows, loading }
+  return { rows, loading, refetch }
 }
 
 function daysLeftLabel(deadline: string, today: string): string {

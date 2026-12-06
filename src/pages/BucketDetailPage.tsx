@@ -7,6 +7,7 @@ import { Eyebrow } from '@/components/ui/Eyebrow'
 import { MeterTile, type MeterData } from '@/components/ui/MeterTile'
 import { useBucketDetail, GOAL_SOFT_CAP, type ChiefGoalParams, type SubGoalParams } from '@/hooks/useBucketDetail'
 import { useProposals, type Proposal } from '@/hooks/useProposals'
+import { useBucketAdmin } from '@/hooks/useBucketAdmin'
 import { useChiefGoalProgress } from '@/hooks/useChiefGoalProgress'
 import { useConsistency } from '@/hooks/useConsistency'
 import { useToday } from '@/hooks/useToday'
@@ -581,6 +582,8 @@ export function BucketDetailPage() {
   const [editingSubId, setEditingSubId] = useState<string | null>(null)
   const [addingGoal, setAddingGoal]     = useState(false)
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null)
+  const [confirmArchive, setConfirmArchive] = useState(false)
+  const admin = useBucketAdmin()
 
   const { bucket, chiefGoal, goals, supportingGoals, subGoals, loading } = detail
   const color = bucket ? `var(--${bucket.color})` : 'var(--text-faint)'
@@ -896,6 +899,35 @@ export function BucketDetailPage() {
           >
             <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
             Add sub-goal
+          </button>
+        )}
+      </div>
+
+      {/* Retire the bucket. Archived, not deleted -- goals, sub-goals and
+          logged history stay on the row; only future un-done blocks clear. */}
+      <div style={{ marginTop: 40, paddingTop: 20, borderTop: '1px solid var(--line)' }}>
+        {confirmArchive ? (
+          <div>
+            <p style={{ fontFamily: 'var(--font-voice)', fontSize: 15, marginBottom: 6 }}>
+              Retire {bucket.name}?
+            </p>
+            <p style={{ fontSize: 13, color: 'var(--text-dim)', lineHeight: 1.6, marginBottom: 14 }}>
+              It leaves your buckets, your day and your score. Nothing is deleted — its goals and
+              everything you logged stay exactly as they are.
+            </p>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button
+                onClick={async () => { await admin.archiveBucket(bucket.id); navigate('/buckets') }}
+                style={{ ...pillBtn, borderColor: 'var(--warm)', color: 'var(--warm)' }}
+              >
+                Retire it
+              </button>
+              <button onClick={() => setConfirmArchive(false)} style={pillBtn}>Keep it</button>
+            </div>
+          </div>
+        ) : (
+          <button onClick={() => setConfirmArchive(true)} style={pillBtn}>
+            Retire this bucket
           </button>
         )}
       </div>

@@ -57,10 +57,13 @@ export function useProposals(date: string) {
     setLoading(true)
 
     ;(async () => {
+      // !inner + the archived_at filter keeps an archived bucket's sub-goals
+      // from proposing themselves back into the day forever.
       const subRes = await supabase
         .from('sub_goals')
-        .select('id, title, cadence_per_week, recurrence_days, recurrence_time, recurrence_duration_min, buckets(name, color)')
+        .select('id, title, cadence_per_week, recurrence_days, recurrence_time, recurrence_duration_min, buckets!inner(name, color)')
         .eq('user_id', user.id).eq('status', 'active').eq('type', 'schedule_it')
+        .is('buckets.archived_at', null)
       if (cancelled) return
 
       const subs = (subRes.data ?? []) as unknown as SubGoalRow[]
