@@ -14,6 +14,59 @@ export type Database = {
   }
   public: {
     Tables: {
+      agent_actions: {
+        Row: {
+          api_key_id: string | null
+          changes: Json
+          created_at: string
+          id: string
+          method: string
+          path: string
+          summary: string
+          target_id: string | null
+          target_table: string | null
+          undoable: boolean
+          undone_at: string | null
+          user_id: string
+        }
+        Insert: {
+          api_key_id?: string | null
+          changes?: Json
+          created_at?: string
+          id?: string
+          method: string
+          path: string
+          summary: string
+          target_id?: string | null
+          target_table?: string | null
+          undoable?: boolean
+          undone_at?: string | null
+          user_id: string
+        }
+        Update: {
+          api_key_id?: string | null
+          changes?: Json
+          created_at?: string
+          id?: string
+          method?: string
+          path?: string
+          summary?: string
+          target_id?: string | null
+          target_table?: string | null
+          undoable?: boolean
+          undone_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_actions_api_key_id_fkey"
+            columns: ["api_key_id"]
+            isOneToOne: false
+            referencedRelation: "api_keys"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       api_keys: {
         Row: {
           created_at: string
@@ -897,6 +950,10 @@ export type Database = {
       revoke_api_key: {
         Args: { p_id: string }
         Returns: undefined
+      }
+      undo_agent_action: {
+        Args: { p_id: string }
+        Returns: string
       }
       set_primary_chief_goal: {
         Args: { p_goal_id: string }

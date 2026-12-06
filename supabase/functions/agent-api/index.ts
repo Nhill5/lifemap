@@ -1,7 +1,14 @@
 // The agent API: lets an assistant (Muse, Claude, anything that speaks REST)
 // read LifeMap with a personal key from Settings → Connected assistants.
 //
-//   GET /v1/me | today | next | week | goals | tasks | metrics | journal
+//   GET   /v1/me | today | next | week | goals | tasks | metrics | journal
+//   POST  /v1/blocks · /v1/tasks · /v1/track · /v1/journal · /v1/workouts
+//   PATCH /v1/blocks/:id · /v1/tasks/:id
+//   POST  /v1/blocks/:id/complete|drop · /v1/tasks/:id/complete|drop
+//   POST  /v1/goals/:id/progress
+//
+// Any :id may be a UUID or plain text ("workout") matched against titles;
+// more than one match → 409 with candidates, so the assistant asks.
 //
 // Auth is `Authorization: Bearer lm_live_…`. Only sha256(key) is stored
 // (20261206_agent_api_keys.sql), so we hash and look it up. Deployed with
@@ -11,7 +18,13 @@
 // Every read goes through own(), which pins `.eq(user_id, uid)`; nested rows
 // (workout sets, a block's bucket) are only reached through an owned parent,
 // and embedded buckets are re-checked against uid before anything is shown.
-// Nothing else may call svc.from() except the key lookup below.
+// Writes: inserts go through insertOwn() (user_id forced to the caller),
+// updates through updateOwn() (`.eq(user_id, uid)` on every one), and every
+// id a request names is first resolved through own() — another user's id is
+// simply "not found". The few direct svc.from() calls are the key lookup,
+// the activity log, child rows of a workout this request just created, the
+// exercise library (pinned to the caller or the shared library), and the
+// PR history (inner-joined to the caller's workouts).
 //
 // Server-to-server: no CORS. Every response carries a plain-English `summary`
 // a voice assistant can read aloud, plus structured `data`, in the user's
@@ -19,8 +32,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import {
-  computeConsistency, computePace, decideNext, fmt12, hhmm, isIsoDate, isoAdd, localParts, toMin, trimTime,
-  weekRange, weekdayOf, type BehindSubGoal, type NextBlock,
+  checkDate, checkNumber, checkText, checkTime, computeConsistency, computePace, decideNext, deriveRating,
+  fmt12, hhmm, isIsoDate, isoAdd, localParts, rankMatches, toMin, trimTime, UUID_RE, weekRange, weekdayOf,
+  type BehindSubGoal, type Matchable, type NextBlock,
 } from "./next.ts"
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!
@@ -34,12 +48,13 @@ const LAST_USED_EVERY_MS = 60_000
 type Json = Record<string, unknown>
 
 const json = (b: unknown, status = 200, extra: Record<string, string> = {}) =>
-  new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json", ...extra } })
+  new Response(JSON.stringify(b), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...extra } })
 
 class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  constructor(public status: number, message: string, public summary = message, public extra: Json = {}) { super(message) }
 }
-const fail = (status: number, error: string, summary = error) => json({ error, summary }, status)
+const fail = (status: number, error: string, summary = error, extra: Json = {}) => json({ error, summary, ...extra }, status)
+const bad = (msg: string): never => { throw new HttpError(400, msg) }
 
 /* ------------------------------------------------------------------ */
 /*  Auth & rate limit                                                   */
@@ -193,11 +208,16 @@ async function primaryGoalIds(uid: string): Promise<Set<string>> {
 
 interface Ctx {
   uid: string
+  keyId: string
   tz: string
   today: string
   nowMin: number
   profile: Json
   params: URLSearchParams
+  method: string
+  path: string
+  ref: string | null     // the :id segment, decoded (UUID or match text)
+  body: Json             // parsed JSON body for POST/PATCH, {} for GET
 }
 
 function dateParam(ctx: Ctx): string {
@@ -529,9 +549,627 @@ async function journal(ctx: Ctx) {
   }
 }
 
-const ROUTES: Record<string, (ctx: Ctx) => unknown> = {
-  "/v1/me": me, "/v1/today": today, "/v1/next": next, "/v1/week": week,
-  "/v1/goals": goals, "/v1/tasks": tasks, "/v1/metrics": metrics, "/v1/journal": journal,
+/* ------------------------------------------------------------------ */
+/*  Writes — shared                                                     */
+/* ------------------------------------------------------------------ */
+
+const BLOCK_SNAP = "id, title, description, date, start_time, end_time, status, source, task_id, sub_goal_id"
+const TASK_SNAP = "id, title, status, due_date, is_major, bucket_id, completed_at, rollover_count, chief_goal_id"
+
+type Row = Json & { id: string }
+interface Change { table: string; id: string; before: Json | null; after: Json }
+
+/** Write to the activity log. Every write lands here, undoable or not. */
+async function record(ctx: Ctx, a: { summary: string; table: string; id: string; changes: Change[]; undoable: boolean }): Promise<string | null> {
+  const { data, error } = await svc.from("agent_actions").insert({
+    user_id: ctx.uid, api_key_id: ctx.keyId, method: ctx.method, path: ctx.path,
+    summary: a.summary, target_table: a.table, target_id: a.id, changes: a.changes, undoable: a.undoable,
+  }).select("id").single()
+  if (error) { console.error("agent-api ledger", error.message); return null }
+  return data.id
+}
+
+/** Insert one row for the caller and return its snapshot. */
+async function insertOwn(ctx: Ctx, table: string, row: Json, snap: string): Promise<Row> {
+  const { data, error } = await svc.from(table).insert({ ...row, user_id: ctx.uid }).select(snap).single()
+  if (error) throw new Error(error.message)
+  return data as unknown as Row
+}
+
+/** Update one of the caller's rows and return its new snapshot. */
+async function updateOwn(ctx: Ctx, table: string, id: string, patch: Json, snap: string): Promise<Row> {
+  const { data, error } = await svc.from(table).update(patch).eq("id", id).eq("user_id", ctx.uid).select(snap).single()
+  if (error) throw new Error(error.message)
+  return data as unknown as Row
+}
+
+/** Only the listed fields may appear — an unknown one is a mistake worth naming. */
+function allow(body: Json, fields: string[]) {
+  for (const k of Object.keys(body)) if (!fields.includes(k)) bad(`unknown field "${k}" (allowed: ${fields.join(", ")})`)
+}
+const need = (err: string | null) => { if (err) bad(err) }
+const optText = (body: Json, f: string, min: number, max: number) => {
+  if (body[f] === undefined) return undefined
+  need(checkText(body[f], f, min, max))
+  return (body[f] as string).trim()
+}
+const optDate = (body: Json, f: string) => {
+  if (body[f] === undefined) return undefined
+  need(checkDate(body[f], f))
+  return body[f] as string
+}
+const optBool = (body: Json, f: string) => {
+  if (body[f] === undefined) return undefined
+  if (typeof body[f] !== "boolean") bad(`${f} must be true or false`)
+  return body[f] as boolean
+}
+
+function dayLabel(ctx: Ctx, date: string): string {
+  if (date === ctx.today) return "today"
+  if (date === isoAdd(ctx.today, 1)) return "tomorrow"
+  if (date === isoAdd(ctx.today, -1)) return "yesterday"
+  return `${dayName(date)} ${date}`
+}
+function timeRange(start: string | null, end: string | null): string {
+  if (!start) return "anytime"
+  return end ? `${fmt12(toMin(start))}–${fmt12(toMin(end))}` : fmt12(toMin(start))
+}
+
+/* ---- resolving references ---- */
+
+function settle<T extends Matchable>(r: ReturnType<typeof rankMatches<T>>, what: string, q: string, describe: (t: T) => string): T {
+  if (r.kind === "one") return r.item
+  if (r.kind === "none") throw new HttpError(404, "not found", `I couldn't find ${what} matching "${q}".`)
+  throw new HttpError(409, "ambiguous",
+    `Which one — ${r.candidates.map(describe).join(" or ")}?`,
+    { candidates: r.candidates })
+}
+
+async function resolveBucket(ctx: Ctx, v: unknown): Promise<{ id: string; name: string } | null | undefined> {
+  if (v === undefined) return undefined
+  if (v === null) return null
+  if (typeof v !== "string" || !v.trim()) bad("bucket must be a bucket id or name")
+  const list = rows<{ id: string; name: string }>(await own(ctx.uid, "buckets", "id, name").is("archived_at", null))
+  const s = (v as string).trim()
+  if (UUID_RE.test(s)) {
+    const hit = list.find(b => b.id === s)
+    if (!hit) throw new HttpError(404, "not found", "That bucket doesn't exist.")
+    return hit
+  }
+  const r = rankMatches(list.map(b => ({ ...b, title: b.name })), s, ctx.today)
+  return settle(r, "a bucket", s, b => b.title)
+}
+
+async function resolveBlock(ctx: Ctx, ref: string): Promise<Row> {
+  if (UUID_RE.test(ref)) {
+    const res = await own(ctx.uid, "blocks", BLOCK_SNAP).eq("id", ref).neq("status", "dropped").maybeSingle()
+    if (res.error) throw new Error(res.error.message)
+    if (!res.data) throw new HttpError(404, "not found", "That block doesn't exist.")
+    return res.data as unknown as Row
+  }
+  const list = rows<Row & Matchable>(await own(ctx.uid, "blocks", BLOCK_SNAP)
+    .gte("date", isoAdd(ctx.today, -7)).lte("date", isoAdd(ctx.today, 7)).neq("status", "dropped").limit(500))
+  return settle(rankMatches(list, ref, ctx.today), "a block in the last or next week", ref,
+    b => `${b.title} ${timeRange(b.start_time as string | null, b.end_time as string | null)} ${dayLabel(ctx, b.date as string)}`)
+}
+
+async function resolveTask(ctx: Ctx, ref: string): Promise<Row> {
+  if (UUID_RE.test(ref)) {
+    const res = await own(ctx.uid, "tasks", TASK_SNAP).eq("id", ref).maybeSingle()
+    if (res.error) throw new Error(res.error.message)
+    if (!res.data) throw new HttpError(404, "not found", "That task doesn't exist.")
+    return res.data as unknown as Row
+  }
+  const list = rows<Row & Matchable>(await own(ctx.uid, "tasks", TASK_SNAP).eq("status", "todo").limit(500))
+  return settle(rankMatches(list.map(t => ({ ...t, date: t.due_date as string | null })), ref, ctx.today), "an open task", ref,
+    t => `${t.title}${t.date ? ` (due ${t.date})` : ""}`)
+}
+
+async function resolveSubGoal(ctx: Ctx, v: unknown, type?: string): Promise<Row> {
+  if (typeof v !== "string" || !v.trim()) bad("sub_goal must be a sub-goal id or title")
+  const s = (v as string).trim()
+  let q = own(ctx.uid, "sub_goals", "id, title, type, daily_target, target_unit, bucket_id").eq("status", "active")
+  if (type) q = q.eq("type", type)
+  const list = rows<Row & Matchable>(await q)
+  if (UUID_RE.test(s)) {
+    const hit = list.find(x => x.id === s)
+    if (!hit) throw new HttpError(404, "not found", type === "track_it" ? "That isn't one of your track-it goals." : "That sub-goal doesn't exist.")
+    return hit
+  }
+  return settle(rankMatches(list, s, ctx.today), type === "track_it" ? "a track-it goal" : "a sub-goal", s, x => x.title)
+}
+
+async function resolveGoal(ctx: Ctx, ref: string): Promise<Row> {
+  const list = rows<Row & Matchable>(await own(ctx.uid, "chief_goals",
+    "id, title, bucket_id, is_primary, baseline_value, target_value, target_unit, deadline, created_at").eq("status", "active"))
+  if (UUID_RE.test(ref)) {
+    const hit = list.find(g => g.id === ref)
+    if (!hit) throw new HttpError(404, "not found", "That goal doesn't exist.")
+    return hit
+  }
+  return settle(rankMatches(list, ref, ctx.today), "a goal", ref, g => g.title)
+}
+
+/* ------------------------------------------------------------------ */
+/*  Writes — blocks                                                     */
+/* ------------------------------------------------------------------ */
+
+/** Mirrors useBlocks.addBlock: a task row only when there's a bucket or it's major. */
+async function createBlock(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["title", "date", "start_time", "end_time", "description", "bucket", "is_major", "task_id", "sub_goal_id"])
+  need(checkText(b.title, "title", 1, 200))
+  const title = (b.title as string).trim()
+  const date = optDate(b, "date") ?? ctx.today
+  const description = b.description == null ? null : optText(b, "description", 0, 2000) || null
+  const isMajor = optBool(b, "is_major") ?? false
+
+  let start: string | null = null, end: string | null = null
+  if (b.start_time != null) { need(checkTime(b.start_time, "start_time")); start = b.start_time as string }
+  if (b.end_time != null) {
+    need(checkTime(b.end_time, "end_time")); end = b.end_time as string
+    if (!start) bad("end_time needs a start_time")
+  }
+  if (start && !end) {
+    if (toMin(start) + 60 > 1439) bad("a block starting then would run past midnight — give an end_time")
+    end = hhmm(toMin(start) + 60)
+  }
+  if (start && end && toMin(end) <= toMin(start)) bad("end_time must be after start_time")
+
+  const changes: Change[] = []
+  let source = "external"
+  let taskId: string | null = null
+  let subGoalId: string | null = null
+
+  if (b.sub_goal_id != null) {
+    if (b.task_id != null || b.bucket != null) bad("a sub-goal block takes its bucket from the sub-goal — leave out task_id and bucket")
+    subGoalId = (await resolveSubGoal(ctx, b.sub_goal_id)).id
+    source = "sub_goal"
+  } else if (b.task_id != null) {
+    if (typeof b.task_id !== "string" || !UUID_RE.test(b.task_id)) bad("task_id must be a task id")
+    const task = await resolveTask(ctx, b.task_id as string)
+    taskId = task.id
+    source = task.bucket_id ? "task" : "external"
+  } else {
+    const bucket = await resolveBucket(ctx, b.bucket)
+    if (bucket || isMajor) {
+      const task = await insertOwn(ctx, "tasks",
+        { bucket_id: bucket?.id ?? null, title, status: "todo", rollover_count: 0, is_major: isMajor }, TASK_SNAP)
+      changes.push({ table: "tasks", id: task.id, before: null, after: task })
+      taskId = task.id
+    }
+    source = bucket ? "task" : "external"
+  }
+
+  const block = await insertOwn(ctx, "blocks",
+    { title, description, date, start_time: start, end_time: end, source, task_id: taskId, sub_goal_id: subGoalId, status: "planned" },
+    BLOCK_SNAP)
+  changes.push({ table: "blocks", id: block.id, before: null, after: block })
+
+  const summary = `Added ${title} ${timeRange(start, end)} ${dayLabel(ctx, date)}.`
+  const action_id = await record(ctx, { summary, table: "blocks", id: block.id, changes, undoable: true })
+  return { summary, data: { block: apiBlock(block) }, action_id }
+}
+
+/** Mirrors useBlocks.editBlock / moveBlock: a new start keeps the duration. */
+async function patchBlock(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["title", "description", "date", "start_time", "end_time"])
+  if (!Object.keys(b).length) bad("send at least one of: title, description, date, start_time, end_time")
+  const blk = await resolveBlock(ctx, ctx.ref!)
+  const patch: Json = {}
+
+  const title = optText(b, "title", 1, 200)
+  if (title !== undefined && title !== blk.title) patch.title = title
+  if (b.description !== undefined) {
+    const d = b.description === null ? null : (optText(b, "description", 0, 2000) || null)
+    if (d !== blk.description) patch.description = d
+  }
+  const date = optDate(b, "date")
+  if (date !== undefined && date !== blk.date) patch.date = date
+
+  const curStart = blk.start_time as string | null, curEnd = blk.end_time as string | null
+  if (b.start_time !== undefined || b.end_time !== undefined) {
+    let start = curStart ? trimTime(curStart) : null
+    let end = curEnd ? trimTime(curEnd) : null
+    if (b.start_time === null || b.end_time === null) {
+      if (!(b.start_time === null && (b.end_time === null || b.end_time === undefined))) bad("to make a block untimed, set start_time to null")
+      start = null; end = null
+    } else {
+      if (b.start_time !== undefined) {
+        need(checkTime(b.start_time, "start_time"))
+        const dur = curStart && curEnd ? Math.max(15, toMin(curEnd) - toMin(curStart)) : 60
+        start = b.start_time as string
+        if (b.end_time === undefined) {
+          if (toMin(start) + dur > 1439) bad("moving it there would run past midnight — give an end_time")
+          end = hhmm(toMin(start) + dur)
+        }
+      }
+      if (b.end_time !== undefined) {
+        need(checkTime(b.end_time, "end_time"))
+        if (!start) bad("end_time needs a start_time")
+        end = b.end_time as string
+      }
+      if (toMin(end!) <= toMin(start!)) bad("end_time must be after start_time")
+    }
+    const same = (a: string | null, c: string | null) => (a == null && c == null) || (a != null && c != null && toMin(a) === toMin(c))
+    if (!same(start, curStart) || !same(end, curEnd)) { patch.start_time = start; patch.end_time = end }
+  }
+
+  if (!Object.keys(patch).length) return { summary: `${blk.title} is already like that — nothing to change.`, data: { block: apiBlock(blk) }, action_id: null }
+
+  const changes: Change[] = []
+  if (patch.title && blk.task_id) {
+    const task = await resolveTask(ctx, blk.task_id as string)
+    const after = await updateOwn(ctx, "tasks", task.id, { title: patch.title }, TASK_SNAP)
+    changes.push({ table: "tasks", id: task.id, before: task, after })
+  }
+  const after = await updateOwn(ctx, "blocks", blk.id, patch, BLOCK_SNAP)
+  changes.push({ table: "blocks", id: blk.id, before: blk, after })
+
+  const moved = "date" in patch || "start_time" in patch
+  const summary = moved
+    ? `Moved ${after.title} to ${timeRange(after.start_time as string | null, after.end_time as string | null)} ${dayLabel(ctx, after.date as string)}.`
+    : patch.title ? `Renamed ${blk.title} to ${after.title}.` : `Updated ${after.title}.`
+  const action_id = await record(ctx, { summary, table: "blocks", id: blk.id, changes, undoable: true })
+  return { summary, data: { block: apiBlock(after) }, action_id }
+}
+
+/** Mirrors setStatus (done) and dropBlock (drops the task too). */
+async function blockStatus(ctx: Ctx, to: "done" | "dropped") {
+  allow(ctx.body, [])
+  const blk = await resolveBlock(ctx, ctx.ref!)
+  if (blk.status === to) return { summary: `${blk.title} is already ${to}.`, data: { block: apiBlock(blk) }, action_id: null }
+
+  const changes: Change[] = []
+  const after = await updateOwn(ctx, "blocks", blk.id, { status: to }, BLOCK_SNAP)
+  changes.push({ table: "blocks", id: blk.id, before: blk, after })
+  if (to === "dropped" && blk.task_id) {
+    const task = await resolveTask(ctx, blk.task_id as string)
+    if (task.status !== "dropped") {
+      const tAfter = await updateOwn(ctx, "tasks", task.id, { status: "dropped" }, TASK_SNAP)
+      changes.push({ table: "tasks", id: task.id, before: task, after: tAfter })
+    }
+  }
+  const summary = to === "done" ? `Marked ${blk.title} done.` : `Dropped ${blk.title}.`
+  const action_id = await record(ctx, { summary, table: "blocks", id: blk.id, changes, undoable: true })
+  return { summary, data: { block: apiBlock(after) }, action_id }
+}
+
+// deno-lint-ignore no-explicit-any
+function apiBlock(r: any) {
+  return {
+    id: r.id, title: r.title, date: r.date, start: trimTime(r.start_time), end: trimTime(r.end_time),
+    status: r.status, description: r.description ?? null, source: r.source, task_id: r.task_id, sub_goal_id: r.sub_goal_id,
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Writes — tasks                                                      */
+/* ------------------------------------------------------------------ */
+
+/** A to-do the way the app makes one: a task plus an untimed block on its day. */
+async function createTask(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["title", "due_date", "bucket", "is_major"])
+  need(checkText(b.title, "title", 1, 200))
+  const title = (b.title as string).trim()
+  const due = optDate(b, "due_date") ?? ctx.today
+  const bucket = await resolveBucket(ctx, b.bucket)
+  const isMajor = optBool(b, "is_major") ?? false
+
+  const task = await insertOwn(ctx, "tasks",
+    { bucket_id: bucket?.id ?? null, title, status: "todo", rollover_count: 0, is_major: isMajor, due_date: due }, TASK_SNAP)
+  const block = await insertOwn(ctx, "blocks",
+    { title, date: due, start_time: null, end_time: null, source: bucket ? "task" : "external", task_id: task.id, status: "planned" },
+    BLOCK_SNAP)
+  const summary = `Added ${isMajor ? "major " : ""}to-do ${title} for ${dayLabel(ctx, due)}${bucket ? ` in ${bucket.name}` : ""}.`
+  const action_id = await record(ctx, {
+    summary, table: "tasks", id: task.id, undoable: true,
+    changes: [{ table: "tasks", id: task.id, before: null, after: task }, { table: "blocks", id: block.id, before: null, after: block }],
+  })
+  return { summary, data: { task, block: apiBlock(block) }, action_id }
+}
+
+async function patchTask(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["title", "due_date", "is_major", "bucket"])
+  if (!Object.keys(b).length) bad("send at least one of: title, due_date, is_major, bucket")
+  const task = await resolveTask(ctx, ctx.ref!)
+  const patch: Json = {}
+  const title = optText(b, "title", 1, 200)
+  if (title !== undefined && title !== task.title) patch.title = title
+  const due = optDate(b, "due_date")
+  if (due !== undefined && due !== task.due_date) patch.due_date = due
+  const major = optBool(b, "is_major")
+  if (major !== undefined && major !== task.is_major) patch.is_major = major
+  const bucket = await resolveBucket(ctx, b.bucket)
+  if (bucket !== undefined && (bucket?.id ?? null) !== task.bucket_id) patch.bucket_id = bucket?.id ?? null
+  if (!Object.keys(patch).length) return { summary: `${task.title} is already like that — nothing to change.`, data: { task }, action_id: null }
+
+  const changes: Change[] = []
+  const after = await updateOwn(ctx, "tasks", task.id, patch, TASK_SNAP)
+  changes.push({ table: "tasks", id: task.id, before: task, after })
+
+  // Keep its blocks in step: the title everywhere; the day for planned
+  // to-dos still sitting on the old due date; the source with the bucket.
+  const blocks = rows<Row>(await own(ctx.uid, "blocks", BLOCK_SNAP).eq("task_id", task.id).neq("status", "dropped"))
+  for (const blk of blocks) {
+    const bp: Json = {}
+    if (patch.title) bp.title = patch.title
+    if (patch.due_date && blk.status === "planned" && blk.date === task.due_date) bp.date = patch.due_date
+    if ("bucket_id" in patch) bp.source = patch.bucket_id ? "task" : "external"
+    if (!Object.keys(bp).length) continue
+    const bAfter = await updateOwn(ctx, "blocks", blk.id, bp, BLOCK_SNAP)
+    changes.push({ table: "blocks", id: blk.id, before: blk, after: bAfter })
+  }
+  const summary = patch.due_date ? `Moved ${after.title} to ${dayLabel(ctx, after.due_date as string)}.`
+    : patch.title ? `Renamed ${task.title} to ${after.title}.` : `Updated ${after.title}.`
+  const action_id = await record(ctx, { summary, table: "tasks", id: task.id, changes, undoable: true })
+  return { summary, data: { task: after }, action_id }
+}
+
+/** Done lives on blocks in the app, so completing a task also completes its planned blocks. */
+async function taskStatus(ctx: Ctx, to: "done" | "dropped") {
+  allow(ctx.body, [])
+  const task = await resolveTask(ctx, ctx.ref!)
+  if (task.status === to) return { summary: `${task.title} is already ${to}.`, data: { task }, action_id: null }
+
+  const changes: Change[] = []
+  const after = await updateOwn(ctx, "tasks", task.id,
+    to === "done" ? { status: "done", completed_at: new Date().toISOString() } : { status: "dropped" }, TASK_SNAP)
+  changes.push({ table: "tasks", id: task.id, before: task, after })
+  const blocks = rows<Row>(await own(ctx.uid, "blocks", BLOCK_SNAP).eq("task_id", task.id).eq("status", "planned"))
+  for (const blk of blocks) {
+    const bAfter = await updateOwn(ctx, "blocks", blk.id, { status: to }, BLOCK_SNAP)
+    changes.push({ table: "blocks", id: blk.id, before: blk, after: bAfter })
+  }
+  const summary = to === "done" ? `Done: ${task.title}.` : `Dropped ${task.title}.`
+  const action_id = await record(ctx, { summary, table: "tasks", id: task.id, changes, undoable: true })
+  return { summary, data: { task: after }, action_id }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Writes — logging (recorded, not undoable)                           */
+/* ------------------------------------------------------------------ */
+
+/** Mirrors useTrackIt.setRating: one log per sub-goal per day, updated in place. */
+async function track(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["sub_goal", "date", "rating", "value"])
+  const sg = await resolveSubGoal(ctx, b.sub_goal, "track_it")
+  const date = optDate(b, "date") ?? ctx.today
+  if (b.rating === undefined && b.value === undefined) bad("send a rating (hit, close, missed) and/or a value")
+  if (b.rating !== undefined && !["hit", "close", "missed"].includes(b.rating as string)) bad("rating must be hit, close or missed")
+  if (b.value !== undefined) need(checkNumber(b.value, "value", 0, 1e7))
+  const value = (b.value as number | undefined) ?? null
+  const target = sg.daily_target == null ? null : Number(sg.daily_target)
+  const rating = (b.rating as string | undefined) ?? (value != null ? deriveRating(value, target) : null)
+
+  const existing = rows<Row>(await own(ctx.uid, "track_logs", "id, date, rating, value, source")
+    .eq("sub_goal_id", sg.id).eq("date", date).order("created_at", { ascending: false }).limit(1))[0] ?? null
+  const fields = { rating, value, source: "manual" }
+  const after = existing
+    ? await updateOwn(ctx, "track_logs", existing.id, fields, "id, date, rating, value, source")
+    : await insertOwn(ctx, "track_logs", { ...fields, sub_goal_id: sg.id, date }, "id, date, rating, value, source")
+
+  const unit = sg.target_unit ? ` ${sg.target_unit}` : ""
+  const summary = `Logged ${sg.title} for ${dayLabel(ctx, date)}: ` +
+    (value != null ? `${value}${unit}${target ? ` of ${target}${unit}` : ""}` : "") +
+    (rating ? `${value != null ? " — " : ""}${rating}` : value != null && !target ? " (no daily target, so it shows unrated)" : "") + "."
+  const action_id = await record(ctx, { summary, table: "track_logs", id: after.id, undoable: false,
+    changes: [{ table: "track_logs", id: after.id, before: existing, after }] })
+  return { summary, data: { log: after }, action_id }
+}
+
+/** Mirrors useChiefGoalProgress: upsert on (chief_goal_id, date). */
+async function goalProgress(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["value", "date"])
+  need(checkNumber(b.value, "value"))
+  const date = optDate(b, "date") ?? ctx.today
+  const goal = await resolveGoal(ctx, ctx.ref!)
+
+  const before = rows<Row>(await own(ctx.uid, "chief_goal_progress", "id, date, value").eq("chief_goal_id", goal.id).eq("date", date))[0] ?? null
+  const { data, error } = await svc.from("chief_goal_progress")
+    .upsert({ user_id: ctx.uid, chief_goal_id: goal.id, date, value: b.value }, { onConflict: "chief_goal_id,date" })
+    .select("id, date, value").single()
+  if (error) throw new Error(error.message)
+  const after = data as unknown as Row
+
+  const latest = rows<{ value: number }>(await own(ctx.uid, "chief_goal_progress", "value")
+    .eq("chief_goal_id", goal.id).order("date", { ascending: false }).limit(1))[0]
+  // deno-lint-ignore no-explicit-any
+  const pace = computePace(goal as any, latest ? Number(latest.value) : null, ctx.today)
+  const unit = goal.target_unit ? ` ${goal.target_unit}` : ""
+  const summary = `Logged ${b.value}${unit} for ${goal.title}` +
+    (pace.hasData ? ` — ${pace.pct}% of the way, ${pace.onPace ? "on pace" : "behind pace"}.` : ".")
+  const action_id = await record(ctx, { summary, table: "chief_goal_progress", id: after.id, undoable: false,
+    changes: [{ table: "chief_goal_progress", id: after.id, before, after }] })
+  return { summary, data: { progress: after, pace }, action_id }
+}
+
+/** One entry per day (and scope); a second note appends rather than overwrites. */
+async function journalWrite(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["body", "date", "scope"])
+  need(checkText(b.body, "body", 1, 5000))
+  const text = (b.body as string).trim()
+  const date = optDate(b, "date") ?? ctx.today
+  const scope = (b.scope as string | undefined) ?? "day"
+  if (!["day", "week"].includes(scope)) bad("scope must be day or week")
+
+  const existing = rows<Row>(await own(ctx.uid, "journal_entries", "id, date, scope, prompt, body")
+    .eq("date", date).eq("scope", scope).order("created_at", { ascending: false }).limit(1))[0] ?? null
+  let after: Row
+  if (existing) {
+    const prior = ((existing.body as string) ?? "").trim()
+    if ((prior + "\n\n" + text).length > 20000) bad("that day's journal is full")
+    after = await updateOwn(ctx, "journal_entries", existing.id, { body: prior ? `${prior}\n\n${text}` : text }, "id, date, scope, prompt, body")
+  } else {
+    after = await insertOwn(ctx, "journal_entries",
+      { date, scope, prompt: scope === "day" ? "One honest line about today." : "", body: text }, "id, date, scope, prompt, body")
+  }
+  const summary = `Added to your journal for ${dayLabel(ctx, date)}.`
+  const action_id = await record(ctx, { summary, table: "journal_entries", id: after.id, undoable: false,
+    changes: [{ table: "journal_entries", id: after.id, before: existing, after }] })
+  return { summary, data: { entry: after }, action_id }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Writes — workouts                                                   */
+/* ------------------------------------------------------------------ */
+
+interface SetIn { reps: number | null; weight: number | null; unit: "lb" | "kg" }
+
+/**
+ * Mirrors useWorkout: workouts → workout_exercises (0-based sort) →
+ * workout_sets (1-based set_number). A block-linked workout marks the block
+ * done. Exercises match by name, case-insensitively (yours, then the
+ * library); an unknown name becomes your own custom exercise.
+ */
+async function logWorkout(ctx: Ctx) {
+  const b = ctx.body
+  allow(b, ["date", "name", "block", "exercises"])
+  const date = optDate(b, "date") ?? ctx.today
+  const name = b.name == null ? null : optText(b, "name", 1, 100)
+  if (!Array.isArray(b.exercises) || b.exercises.length === 0) bad("exercises must be a list with at least one exercise")
+  const exIn = b.exercises as unknown[]
+  if (exIn.length > 20) bad("at most 20 exercises per workout")
+
+  const parsed = exIn.map((e, i) => {
+    if (!e || typeof e !== "object") bad(`exercises[${i}] must be {exercise, sets}`)
+    const o = e as Json
+    allow(o, ["exercise", "sets"])
+    need(checkText(o.exercise, `exercises[${i}].exercise`, 1, 100))
+    if (!Array.isArray(o.sets) || o.sets.length === 0) bad(`exercises[${i}].sets must be a list with at least one set`)
+    if ((o.sets as unknown[]).length > 20) bad(`at most 20 sets per exercise`)
+    const sets: SetIn[] = (o.sets as unknown[]).map((s, j) => {
+      const so = (s ?? {}) as Json
+      const at = `exercises[${i}].sets[${j}]`
+      allow(so, ["reps", "weight", "unit"])
+      if (so.reps != null && !(Number.isInteger(so.reps) && (so.reps as number) >= 0 && (so.reps as number) <= 1000)) bad(`${at}.reps must be a whole number`)
+      if (so.weight != null) need(checkNumber(so.weight, `${at}.weight`, 0, 5000))
+      if (so.reps == null && so.weight == null) bad(`${at} needs reps or weight`)
+      const unit = (so.unit ?? "lb") as string
+      if (unit !== "lb" && unit !== "kg") bad(`${at}.unit must be lb or kg`)
+      return { reps: (so.reps as number) ?? null, weight: (so.weight as number) ?? null, unit: unit as "lb" | "kg" }
+    })
+    return { name: (o.exercise as string).trim(), sets }
+  })
+
+  const blk = b.block == null ? null : await (async () => {
+    if (typeof b.block !== "string") bad("block must be a block id or title")
+    return resolveBlock(ctx, b.block as string)
+  })()
+
+  // Exercise library: global rows (user_id null) + the caller's own. The one
+  // deliberate read outside own(): the filter still pins user_id to the caller.
+  const libRes = await svc.from("exercises").select("id, name, user_id").or(`user_id.eq.${ctx.uid},user_id.is.null`)
+  const lib = rows<{ id: string; name: string; user_id: string | null }>(libRes)
+  const changes: Change[] = []
+  const resolved: { id: string; name: string; created: boolean }[] = []
+  for (const p of parsed) {
+    const key = p.name.toLowerCase()
+    const hit = lib.find(x => x.user_id === ctx.uid && x.name.trim().toLowerCase() === key)
+      ?? lib.find(x => x.user_id == null && x.name.trim().toLowerCase() === key)
+      ?? resolved.find(x => x.name.toLowerCase() === key)
+    if (hit) { resolved.push({ id: hit.id, name: hit.name, created: false }); continue }
+    const ex = await insertOwn(ctx, "exercises", { name: p.name }, "id, name")
+    changes.push({ table: "exercises", id: ex.id, before: null, after: ex })
+    resolved.push({ id: ex.id, name: ex.name as string, created: true })
+  }
+
+  // Best weight per exercise on earlier days — through the caller's workouts.
+  const exIds = [...new Set(resolved.map(r => r.id))]
+  const hist = rows<{ weight: number | null; workout_exercises: { exercise_id: string } }>(await svc.from("workout_sets")
+    .select("weight, workout_exercises!inner(exercise_id, workouts!inner(user_id, date))")
+    .eq("workout_exercises.workouts.user_id", ctx.uid)
+    .lt("workout_exercises.workouts.date", date)
+    .in("workout_exercises.exercise_id", exIds)
+    .not("weight", "is", null))
+  const prior = new Map<string, number>()
+  for (const h of hist) prior.set(h.workout_exercises.exercise_id, Math.max(prior.get(h.workout_exercises.exercise_id) ?? 0, Number(h.weight)))
+
+  const workout = await insertOwn(ctx, "workouts", { date, name, block_id: blk?.id ?? null }, "id, date, name, block_id")
+  changes.push({ table: "workouts", id: workout.id, before: null, after: workout })
+
+  const out: Json[] = []
+  const prs: Json[] = []
+  for (let i = 0; i < parsed.length; i++) {
+    const ex = resolved[i]
+    const { data: we, error: weErr } = await svc.from("workout_exercises")
+      .insert({ workout_id: workout.id, exercise_id: ex.id, sort_order: i }).select("id").single()
+    if (weErr) throw new Error(weErr.message)
+    const { error: sErr } = await svc.from("workout_sets").insert(parsed[i].sets.map((s, j) =>
+      ({ workout_exercise_id: we.id, set_number: j + 1, reps: s.reps, weight: s.weight, unit: s.unit })))
+    if (sErr) throw new Error(sErr.message)
+
+    const top = Math.max(...parsed[i].sets.map(s => s.weight ?? 0))
+    const best = prior.get(ex.id) ?? 0
+    if (top > 0 && best > 0 && top > best) prs.push({ exercise: ex.name, weight: top, unit: parsed[i].sets[0].unit, previous_best: best })
+    if (top > (prior.get(ex.id) ?? 0)) prior.set(ex.id, top)
+    out.push({ exercise: ex.name, exercise_id: ex.id, created: ex.created, sets: parsed[i].sets })
+  }
+
+  if (blk && blk.status !== "done") {
+    const bAfter = await updateOwn(ctx, "blocks", blk.id, { status: "done" }, BLOCK_SNAP)
+    changes.push({ table: "blocks", id: blk.id, before: blk, after: bAfter })
+  }
+
+  const describe = (p: { name: string; sets: SetIn[] }, ex: { name: string }) => {
+    const s = p.sets
+    const uniform = s.every(x => x.reps === s[0].reps && x.weight === s[0].weight)
+    if (uniform) return `${ex.name} ${s.length}×${s[0].reps ?? "?"}${s[0].weight ? ` @ ${s[0].weight} ${s[0].unit}` : ""}`
+    const top = Math.max(...s.map(x => x.weight ?? 0))
+    return `${ex.name} ${plural(s.length, "set")}${top ? `, top ${top} ${s[0].unit}` : ""}`
+  }
+  const summary = `Logged ${name ? `${name}: ` : "a workout: "}${parsed.map((p, i) => describe(p, resolved[i])).join(", ")}.` +
+    prs.map(p => ` New ${p.exercise} PR — ${p.weight} ${p.unit} (was ${p.previous_best}).`).join("") +
+    (blk && blk.status !== "done" ? ` Marked ${blk.title} done.` : "")
+  const action_id = await record(ctx, { summary, table: "workouts", id: workout.id, changes, undoable: false })
+  return { summary, data: { workout, exercises: out, prs, block: blk ? blk.id : null }, action_id }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Routing                                                             */
+/* ------------------------------------------------------------------ */
+
+type Handler = (ctx: Ctx) => unknown
+interface Route { method: "GET" | "POST" | "PATCH"; re: RegExp; run: Handler; write: boolean }
+
+const R = (method: Route["method"], pattern: string, run: Handler): Route => ({
+  method, run, write: method !== "GET",
+  re: new RegExp("^" + pattern.replace(":ref", "([^/]+)") + "$"),
+})
+
+const ROUTES: Route[] = [
+  R("GET", "/v1/me", me), R("GET", "/v1/today", today), R("GET", "/v1/next", next), R("GET", "/v1/week", week),
+  R("GET", "/v1/goals", goals), R("GET", "/v1/tasks", tasks), R("GET", "/v1/metrics", metrics), R("GET", "/v1/journal", journal),
+  R("POST", "/v1/blocks", createBlock),
+  R("PATCH", "/v1/blocks/:ref", patchBlock),
+  R("POST", "/v1/blocks/:ref/complete", ctx => blockStatus(ctx, "done")),
+  R("POST", "/v1/blocks/:ref/drop", ctx => blockStatus(ctx, "dropped")),
+  R("POST", "/v1/tasks", createTask),
+  R("PATCH", "/v1/tasks/:ref", patchTask),
+  R("POST", "/v1/tasks/:ref/complete", ctx => taskStatus(ctx, "done")),
+  R("POST", "/v1/tasks/:ref/drop", ctx => taskStatus(ctx, "dropped")),
+  R("POST", "/v1/track", track),
+  R("POST", "/v1/goals/:ref/progress", goalProgress),
+  R("POST", "/v1/journal", journalWrite),
+  R("POST", "/v1/workouts", logWorkout),
+]
+
+const MAX_BODY = 16_384
+
+async function readBody(req: Request): Promise<Json> {
+  const text = await req.text()
+  if (text.length > MAX_BODY) bad("body too large (16 KB max)")
+  if (!text.trim()) return {}
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { bad("body must be valid JSON") }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) bad("body must be a JSON object")
+  return parsed as Json
 }
 
 /* ------------------------------------------------------------------ */
@@ -544,32 +1182,53 @@ Deno.serve(async (req: Request) => {
   const i = url.pathname.indexOf("/agent-api")
   const path = (i >= 0 ? url.pathname.slice(i + "/agent-api".length) : url.pathname).replace(/\/+$/, "") || "/"
 
-  if (req.method !== "GET") return fail(405, "method not allowed", "This API only reads for now.")
+  const matches = ROUTES.map(r => ({ r, m: r.re.exec(path) })).filter(x => x.m)
+  const hit = matches.find(x => x.r.method === req.method)
 
   const caller = await authenticate(req)
   if (!caller) return fail(401, "unauthorized", "That LifeMap key isn't valid. Create a new one in Settings → Connected assistants.")
-  if (!caller.scopes.includes("read")) return fail(403, "forbidden", "This key can't read.")
+
+  if (!hit) {
+    if (matches.length) return fail(405, "method not allowed", `Use ${matches.map(x => x.r.method).join(" or ")} for ${path}.`)
+    return fail(404, "not found", `No endpoint ${path}. Try GET /v1/next, /v1/today, /v1/week, /v1/goals, /v1/tasks, /v1/metrics, /v1/journal or /v1/me.`)
+  }
+  const needScope = hit.r.write ? "write" : "read"
+  if (!caller.scopes.includes(needScope)) {
+    return fail(403, "forbidden", needScope === "write"
+      ? "This key is read-only. Create one with \"Allow changes\" on to make changes."
+      : "This key can't read.")
+  }
 
   const retry = rateLimited(caller.keyId)
   if (retry) return json({ error: "rate limited", summary: "Too many requests — try again in a minute." }, 429, { "Retry-After": String(retry) })
 
-  const route = ROUTES[path]
-  if (!route) return fail(404, "not found", `No endpoint ${path}. Try /v1/next, /v1/today, /v1/week, /v1/goals, /v1/tasks, /v1/metrics, /v1/journal or /v1/me.`)
-
   try {
+    const body = hit.r.write ? await readBody(req) : {}
+    let ref: string | null = null
+    if (hit.m![1] !== undefined) {
+      try { ref = decodeURIComponent(hit.m![1]).trim() } catch { bad("bad id in the path") }
+      if (!ref) bad("missing id in the path")
+      if (ref!.length > 200) bad("id or match text too long")
+    }
     const res = await own(caller.uid, "profiles", "timezone, wake_time, sleep_time, accountability_dial", "id").maybeSingle()
     if (res.error) throw new Error(res.error.message)
     const profile = (res.data ?? {}) as Json
     const tz = (profile.timezone as string) || "UTC"
     const local = localParts(tz)
-    const ctx: Ctx = { uid: caller.uid, tz, today: local.date, nowMin: local.minutes, profile, params: url.searchParams }
+    const ctx: Ctx = {
+      uid: caller.uid, keyId: caller.keyId, tz, today: local.date, nowMin: local.minutes, profile,
+      params: url.searchParams, method: req.method, path, ref, body,
+    }
 
-    const out = (await route(ctx)) as { summary: string; data: unknown }
-    return json({ summary: out.summary, data: out.data, timezone: tz, local: { date: local.date, time: hhmm(local.minutes) } })
+    const out = (await hit.r.run(ctx)) as { summary: string; data: unknown; action_id?: string | null }
+    return json({
+      summary: out.summary, data: out.data,
+      ...(hit.r.write ? { action_id: out.action_id ?? null } : {}),
+      timezone: tz, local: { date: local.date, time: hhmm(local.minutes) },
+    }, hit.r.write && out.action_id ? 201 : 200)
   } catch (e) {
-    if (e instanceof HttpError) return fail(e.status, e.message)
-    console.error("agent-api", path, e instanceof Error ? e.message : e)
+    if (e instanceof HttpError) return fail(e.status, e.message, e.summary, e.extra)
+    console.error("agent-api", req.method, path, e instanceof Error ? e.message : e)
     return fail(500, "server error", "Something went wrong on LifeMap's side.")
   }
 })
-

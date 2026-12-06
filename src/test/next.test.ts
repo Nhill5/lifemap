@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   decideNext, localParts, weekRange, isIsoDate, isoAdd, toMin, fmt12, computePace, computeConsistency,
+  rankMatches, isHHMM, checkText, checkNumber, checkDate, deriveRating, UUID_RE,
   type NextBlock, type NextInput,
 } from '../../supabase/functions/agent-api/next.ts'
 
@@ -165,5 +166,73 @@ describe('ported math', () => {
     })
     expect(c.overall).toEqual({ done: 1, countable: 2, pct: 0.5 })
     expect(c.lifeGpa).toBe(2)
+  })
+})
+
+describe('rankMatches — friendly references', () => {
+  const items = [
+    { id: '1', title: 'Gym', date: '2026-12-10' },
+    { id: '2', title: 'Gym', date: '2026-12-07' },
+    { id: '3', title: 'Gym class prep', date: '2026-12-07' },
+    { id: '4', title: 'Read', date: '2026-12-07' },
+  ]
+  const today = '2026-12-07'
+
+  it("an exact title beats a substring; today's wins a tie", () => {
+    expect(rankMatches(items, 'gym', today)).toEqual({ kind: 'one', item: items[1] })
+  })
+
+  it('a unique substring resolves', () => {
+    expect(rankMatches(items, 'class', today)).toEqual({ kind: 'one', item: items[2] })
+  })
+
+  it('no match → none; blank → none', () => {
+    expect(rankMatches(items, 'swim', today).kind).toBe('none')
+    expect(rankMatches(items, '   ', today).kind).toBe('none')
+  })
+
+  it('ambiguous → candidates, nearest first (upcoming before past)', () => {
+    const r = rankMatches([
+      { id: 'past', title: 'Call mom', date: '2026-12-05' },
+      { id: 'soon', title: 'Call mom', date: '2026-12-08' },
+      { id: 'later', title: 'Call mom', date: '2026-12-12' },
+    ], 'call mom', today)
+    expect(r.kind).toBe('many')
+    if (r.kind === 'many') expect(r.candidates.map(c => c.id)).toEqual(['soon', 'later', 'past'])
+  })
+
+  it('undated items (tasks) with the same title are ambiguous', () => {
+    expect(rankMatches([{ id: 'a', title: 'Taxes' }, { id: 'b', title: 'Taxes' }], 'taxes', today).kind).toBe('many')
+  })
+
+  it('UUID_RE tells ids from match text', () => {
+    expect(UUID_RE.test('0d31fc22-74b0-4186-93af-3ec528c18075')).toBe(true)
+    expect(UUID_RE.test('workout')).toBe(false)
+  })
+})
+
+describe('body validation', () => {
+  it('HH:MM is 24-hour and zero-padded', () => {
+    expect(isHHMM('18:00')).toBe(true)
+    expect(isHHMM('6:00')).toBe(false)
+    expect(isHHMM('24:00')).toBe(false)
+    expect(isHHMM('18:00:00')).toBe(false)
+  })
+
+  it('text, numbers and dates name the field', () => {
+    expect(checkText('  ', 'title', 1, 200)).toBe("title can't be empty")
+    expect(checkText('x'.repeat(201), 'title', 1, 200)).toBe('title must be at most 200 characters')
+    expect(checkText(5, 'title', 1, 200)).toBe('title must be text')
+    expect(checkNumber(Number.NaN, 'value')).toBe('value must be a number')
+    expect(checkNumber('5', 'value')).toBe('value must be a number')
+    expect(checkDate('2026-13-01', 'date')).toBe('date must be YYYY-MM-DD')
+    expect(checkDate('2026-12-07', 'date')).toBeNull()
+  })
+
+  it('deriveRating: hit at target, close at 75%, else missed; no target → null', () => {
+    expect(deriveRating(8, 8)).toBe('hit')
+    expect(deriveRating(6, 8)).toBe('close')
+    expect(deriveRating(5, 8)).toBe('missed')
+    expect(deriveRating(5, null)).toBeNull()
   })
 })

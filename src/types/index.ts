@@ -59,6 +59,19 @@ export interface ApiKey {
   revoked_at: string | null
 }
 
+/** One thing an assistant did through the agent API (agent_actions). */
+export interface AgentAction {
+  id: string
+  summary: string
+  method: string
+  path: string
+  target_table: string | null
+  undoable: boolean
+  undone_at: string | null
+  created_at: string
+  api_keys: { name: string } | null   // which assistant
+}
+
 /* ---- Core structure ---- */
 export interface Bucket {
   id: string

@@ -6,6 +6,7 @@ import { useSettings } from '@/contexts/SettingsContext'
 import { useFitbit } from '@/hooks/useFitbit'
 import { useNotifications } from '@/hooks/useNotifications'
 import { useApiKeys } from '@/hooks/useApiKeys'
+import { useAgentActions } from '@/hooks/useAgentActions'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { NOTIFICATION_TYPES, DAILY_BUDGET } from '@/lib/notifications'
@@ -263,6 +264,7 @@ export function SettingsPage() {
         </div>
 
         <ConnectedAssistants />
+        <AssistantActivity />
 
         {/* Notifications */}
         <div style={cardStyle}>
@@ -486,6 +488,55 @@ function ConnectedAssistants() {
           })}
         </div>
       )}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Assistant activity — what connected assistants changed, with Undo.  */
+/* ------------------------------------------------------------------ */
+
+function AssistantActivity() {
+  const log = useAgentActions()
+  if (log.loading || log.actions.length === 0) return null
+
+  return (
+    <div style={cardStyle}>
+      <div style={labelStyle}>Assistant activity</div>
+      <p style={{ fontSize: 13.5, color: 'var(--text-dim)', marginBottom: 14, lineHeight: 1.5 }}>
+        Everything an assistant changed, newest first. Block and to-do changes can be undone.
+      </p>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        {log.actions.map(a => {
+          const undone = !!a.undone_at
+          const msg = log.message?.id === a.id ? log.message : null
+          return (
+            <div
+              key={a.id}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+                padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)',
+                opacity: undone ? 0.45 : 1,
+              }}
+            >
+              <div style={{ flex: 1, minWidth: 180 }}>
+                <div style={{ fontSize: 13.5, lineHeight: 1.4, textDecoration: undone ? 'line-through' : 'none' }}>{a.summary}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 3 }}>
+                  {a.api_keys?.name ?? 'Revoked key'} · {timeAgo(a.created_at)}{undone ? ' · Undone' : ''}
+                </div>
+                {msg && (
+                  <div style={{ fontSize: 12.5, color: msg.ok ? 'var(--fitness)' : 'var(--warm)', marginTop: 4 }}>{msg.text}</div>
+                )}
+              </div>
+              {a.undoable && !undone && (
+                <Button size="sm" onClick={() => log.undo(a.id)} disabled={log.busy === a.id}>
+                  {log.busy === a.id ? 'Undoing…' : 'Undo'}
+                </Button>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

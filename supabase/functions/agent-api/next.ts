@@ -354,3 +354,85 @@ export function computePace(goal: PaceInput, latest: number | null, today: strin
     daysLeft: daysBetween(today, deadline),
   }
 }
+
+/* ------------------------------------------------------------------ */
+/*  Friendly references — "the workout block", not a UUID               */
+/* ------------------------------------------------------------------ */
+
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export interface Matchable { id: string; title: string; date?: string | null }
+
+export type MatchResult<T> =
+  | { kind: 'one'; item: T }
+  | { kind: 'none' }
+  | { kind: 'many'; candidates: T[] }
+
+/**
+ * Resolve free text to one item. An exact (case-insensitive) title beats a
+ * substring match. Within the best tier, a single item dated today wins;
+ * otherwise more than one candidate is ambiguous — the caller answers 409 so
+ * the assistant asks which one instead of guessing. Candidates come back
+ * nearest-to-today first (today, then upcoming, then past).
+ */
+export function rankMatches<T extends Matchable>(items: T[], query: string, today: string): MatchResult<T> {
+  const q = query.trim().toLowerCase()
+  if (!q) return { kind: 'none' }
+  const exact = items.filter(i => i.title.trim().toLowerCase() === q)
+  const partial = items.filter(i => i.title.toLowerCase().includes(q))
+  const tier = exact.length ? exact : partial
+  if (tier.length === 0) return { kind: 'none' }
+  if (tier.length === 1) return { kind: 'one', item: tier[0] }
+
+  const onToday = tier.filter(i => i.date === today)
+  if (onToday.length === 1) return { kind: 'one', item: onToday[0] }
+
+  const distance = (d?: string | null) => {
+    if (!d) return 0
+    const n = daysBetween(today, d)
+    return n >= 0 ? n : 1000 - n          // upcoming before past
+  }
+  return { kind: 'many', candidates: [...tier].sort((a, b) => distance(a.date) - distance(b.date)).slice(0, 5) }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Body validation — each returns an error message or null             */
+/* ------------------------------------------------------------------ */
+
+export const isHHMM = (s: unknown): s is string =>
+  typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s)
+
+export function checkText(v: unknown, field: string, min: number, max: number): string | null {
+  if (typeof v !== 'string') return `${field} must be text`
+  const n = v.trim().length
+  if (n < min) return min === 1 ? `${field} can't be empty` : `${field} must be at least ${min} characters`
+  if (n > max) return `${field} must be at most ${max} characters`
+  return null
+}
+
+export function checkTime(v: unknown, field: string): string | null {
+  return isHHMM(v) ? null : `${field} must be HH:MM (24-hour)`
+}
+
+export function checkDate(v: unknown, field: string): string | null {
+  return typeof v === 'string' && isIsoDate(v) ? null : `${field} must be YYYY-MM-DD`
+}
+
+export function checkNumber(v: unknown, field: string, min = -1e9, max = 1e9): string | null {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return `${field} must be a number`
+  if (v < min || v > max) return `${field} must be between ${min} and ${max}`
+  return null
+}
+
+/**
+ * A track-it value → the hit/close/missed the app shows. The app only ever
+ * writes ratings, so a bare value needs one to be visible there.
+ * ≥ target → hit, ≥ 75% → close, else missed. No target → no rating.
+ */
+export const CLOSE_RATIO = 0.75
+export function deriveRating(value: number, target: number | null): 'hit' | 'close' | 'missed' | null {
+  if (target == null || target <= 0) return null
+  if (value >= target) return 'hit'
+  if (value >= target * CLOSE_RATIO) return 'close'
+  return 'missed'
+}

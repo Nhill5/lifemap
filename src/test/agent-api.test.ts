@@ -1,0 +1,361 @@
+/**
+ * Agent API — end-to-end against the deployed agent-api edge function.
+ *
+ * Two throwaway users (A, B), each with a bucket, a chief goal, a track-it and
+ * a schedule-it sub-goal, and blocks. Keys are minted the way create_api_key
+ * does (sha256 of lm_live_…), inserted with the service role.
+ *
+ * Covers: every write path, the activity log, Undo (incl. the "changed since"
+ * guard), scopes, validation, ambiguous matches, and tenant isolation — A's
+ * key must get "not found" for anything of B's, and B's rows must not change.
+ *
+ * Run:  npx vitest run src/test/agent-api.test.ts
+ * Env:  VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { createHash, randomBytes } from 'crypto'
+import { config } from 'dotenv'
+import { resolve } from 'path'
+import { isoAdd } from '../../supabase/functions/agent-api/next.ts'
+
+config({ path: resolve(process.cwd(), '.env') })
+
+const URL  = process.env.VITE_SUPABASE_URL!
+const ANON = process.env.VITE_SUPABASE_ANON_KEY!
+const SVC  = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim()
+if (!URL || !ANON || !SVC) throw new Error('Missing VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, or SUPABASE_SERVICE_ROLE_KEY in .env')
+
+const API = `${URL}/functions/v1/agent-api`
+// deno-lint-ignore no-explicit-any
+type Any = any
+
+const admin: SupabaseClient<Any> = createClient(URL, SVC, { auth: { autoRefreshToken: false, persistSession: false } })
+
+const TS = Date.now()
+const PASSWORD = `AgentApi-${TS}!`
+// Test users keep the default 'UTC' profile timezone, so "today" is the UTC date.
+const TODAY = new Date().toISOString().slice(0, 10)
+
+interface User { id: string; email: string; client: SupabaseClient<Any>; bucket: string; goal: string; water: string; run: string; gym: string }
+const A = {} as User
+const B = {} as User
+let keyA = '', keyAro = '', keyB = ''
+
+function newKey() { return 'lm_live_' + randomBytes(32).toString('base64url') }
+const sha = (k: string) => createHash('sha256').update(k).digest('hex')
+
+async function call(key: string, method: string, path: string, body?: unknown) {
+  const res = await fetch(API + path, {
+    method,
+    headers: { Authorization: `Bearer ${key}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
+    body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+  })
+  return { status: res.status, body: await res.json() as Any, type: res.headers.get('content-type') }
+}
+
+async function seed(u: User, label: string) {
+  const { data: user, error } = await admin.auth.admin.createUser({ email: `agent-${label}-${TS}@test.lifemap.local`, password: PASSWORD, email_confirm: true })
+  if (error) throw new Error(`createUser ${label}: ${error.message}`)
+  u.id = user.user!.id
+  u.email = user.user!.email!
+  const base = createClient(URL, ANON, { auth: { autoRefreshToken: false, persistSession: false } })
+  const { data: s, error: sErr } = await base.auth.signInWithPassword({ email: u.email, password: PASSWORD })
+  if (sErr) throw new Error(`signIn ${label}: ${sErr.message}`)
+  u.client = createClient(URL, ANON, { global: { headers: { Authorization: `Bearer ${s.session!.access_token}` } }, auth: { autoRefreshToken: false, persistSession: false } })
+
+  const one = async (table: string, row: Any) => {
+    const { data, error: e } = await admin.from(table).insert({ user_id: u.id, ...row }).select('id').single()
+    if (e) throw new Error(`seed ${table}: ${e.message}`)
+    return data!.id as string
+  }
+  u.bucket = await one('buckets', { name: `${label}-Fitness`, color: 'fitness', state: 'steady', sort_order: 0 })
+  u.goal = await one('chief_goals', { bucket_id: u.bucket, title: `${label} cut to 180`, status: 'active', is_primary: true, baseline_value: 200, target_value: 180, target_unit: 'lb', deadline: isoAdd(TODAY, 90) })
+  u.water = await one('sub_goals', { bucket_id: u.bucket, chief_goal_id: u.goal, title: `${label} water`, type: 'track_it', data_source: 'manual', status: 'active', daily_target: 8, target_unit: 'cups' })
+  u.run = await one('sub_goals', { bucket_id: u.bucket, chief_goal_id: u.goal, title: `${label} run`, type: 'schedule_it', data_source: 'manual', status: 'active', cadence_per_week: 3 })
+  u.gym = await one('blocks', { title: `${label} gym`, date: TODAY, start_time: '18:00', end_time: '19:00', source: 'external', status: 'planned' })
+}
+
+beforeAll(async () => {
+  await Promise.all([seed(A, 'a'), seed(B, 'b')])
+  // Two same-titled blocks for A, so a match is ambiguous.
+  await admin.from('blocks').insert([
+    { user_id: A.id, title: 'Call mom', date: isoAdd(TODAY, 1), start_time: '12:00', end_time: '12:30', source: 'external', status: 'planned' },
+    { user_id: A.id, title: 'Call mom', date: isoAdd(TODAY, 3), start_time: '12:00', end_time: '12:30', source: 'external', status: 'planned' },
+  ])
+  keyA = newKey(); keyAro = newKey(); keyB = newKey()
+  const { error } = await admin.from('api_keys').insert([
+    { user_id: A.id, name: 'A rw', prefix: keyA.slice(0, 16), key_hash: sha(keyA), scopes: ['read', 'write'] },
+    { user_id: A.id, name: 'A ro', prefix: keyAro.slice(0, 16), key_hash: sha(keyAro), scopes: ['read'] },
+    { user_id: B.id, name: 'B rw', prefix: keyB.slice(0, 16), key_hash: sha(keyB), scopes: ['read', 'write'] },
+  ])
+  if (error) throw new Error(`seed keys: ${error.message}`)
+}, 60_000)
+
+afterAll(async () => {
+  if (A.id) await admin.auth.admin.deleteUser(A.id)
+  if (B.id) await admin.auth.admin.deleteUser(B.id)
+})
+
+const actions: Record<string, string> = {}
+
+describe('writes — blocks', () => {
+  let blockId = ''
+
+  it('creates a block like the app: bucket → a task row, source=task, start+60', async () => {
+    const r = await call(keyA, 'POST', '/v1/blocks', { title: 'Deep work', start_time: '09:00', bucket: 'a-fitness' })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.type).toContain('charset=utf-8')
+    expect(r.body.data.block).toMatchObject({ title: 'Deep work', date: TODAY, start: '09:00', end: '10:00', source: 'task', status: 'planned' })
+    expect(r.body.data.block.task_id).toBeTruthy()
+    expect(r.body.summary).toBe('Added Deep work 9am–10am today.')
+    blockId = r.body.data.block.id
+    actions.create = r.body.action_id
+  })
+
+  it('reschedules by match text, keeping the duration', async () => {
+    const r = await call(keyA, 'PATCH', '/v1/blocks/deep%20work', { start_time: '14:00' })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.block).toMatchObject({ id: blockId, start: '14:00', end: '15:00' })
+    expect(r.body.summary).toBe('Moved Deep work to 2pm–3pm today.')
+    actions.move = r.body.action_id
+  })
+
+  it('completes it; completing again is a no-op', async () => {
+    const r = await call(keyA, 'POST', '/v1/blocks/Deep work/complete')
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.block.status).toBe('done')
+    actions.complete = r.body.action_id
+    const again = await call(keyA, 'POST', `/v1/blocks/${blockId}/complete`)
+    expect(again.status).toBe(200)
+    expect(again.body.action_id).toBeNull()
+  })
+
+  it('an ambiguous match answers 409 with candidates, nearest first', async () => {
+    const r = await call(keyA, 'POST', '/v1/blocks/call%20mom/complete')
+    expect(r.status).toBe(409)
+    expect(r.body.candidates).toHaveLength(2)
+    expect(r.body.candidates[0].date).toBe(isoAdd(TODAY, 1))
+    expect(r.body.summary).toMatch(/^Which one — Call mom/)
+  })
+
+  it('no match → 404', async () => {
+    expect((await call(keyA, 'POST', '/v1/blocks/underwater%20basket/complete')).status).toBe(404)
+  })
+})
+
+describe('writes — tasks', () => {
+  it('a new task is a to-do: task + untimed block today; completing it completes the block', async () => {
+    const r = await call(keyA, 'POST', '/v1/tasks', { title: 'File taxes', is_major: true })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.task).toMatchObject({ title: 'File taxes', status: 'todo', is_major: true, due_date: TODAY })
+    expect(r.body.data.block).toMatchObject({ start: null, end: null, date: TODAY, status: 'planned' })
+    const blockId = r.body.data.block.id
+
+    const c = await call(keyA, 'POST', '/v1/tasks/file%20taxes/complete')
+    expect(c.status, JSON.stringify(c.body)).toBe(201)
+    expect(c.body.data.task.status).toBe('done')
+    expect(c.body.data.task.completed_at).toBeTruthy()
+    const { data: blk } = await admin.from('blocks').select('status').eq('id', blockId).single()
+    expect(blk!.status).toBe('done')
+    actions.taskDone = c.body.action_id
+  })
+})
+
+describe('writes — logging', () => {
+  it('track-it: a value derives the rating; a second log updates the same row', async () => {
+    const r = await call(keyA, 'POST', '/v1/track', { sub_goal: 'a water', value: 6 })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.log).toMatchObject({ rating: 'close', value: 6 })
+    actions.track = r.body.action_id
+    const r2 = await call(keyA, 'POST', '/v1/track', { sub_goal: A.water, value: 8 })
+    expect(r2.body.data.log).toMatchObject({ id: r.body.data.log.id, rating: 'hit', value: 8 })
+    const { count } = await admin.from('track_logs').select('id', { count: 'exact', head: true }).eq('sub_goal_id', A.water)
+    expect(count).toBe(1)
+  })
+
+  it('track-it rejects a schedule-it sub-goal', async () => {
+    expect((await call(keyA, 'POST', '/v1/track', { sub_goal: 'a run', rating: 'hit' })).status).toBe(404)
+  })
+
+  it('goal progress upserts one row per day and reports pace', async () => {
+    await call(keyA, 'POST', `/v1/goals/${A.goal}/progress`, { value: 195 })
+    const r = await call(keyA, 'POST', '/v1/goals/a%20cut/progress', { value: 190 })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.pace).toMatchObject({ hasData: true, pct: 50 })
+    expect(r.body.summary).toMatch(/^Logged 190 lb for a cut to 180 — 50% of the way/)
+    const { data } = await admin.from('chief_goal_progress').select('value').eq('chief_goal_id', A.goal)
+    expect(data).toEqual([{ value: 190 }])
+  })
+
+  it('journal appends instead of overwriting', async () => {
+    await call(keyA, 'POST', '/v1/journal', { body: 'Good focus morning.' })
+    const r = await call(keyA, 'POST', '/v1/journal', { body: 'Skipped the gym.' })
+    expect(r.status).toBe(201)
+    expect(r.body.data.entry.body).toBe('Good focus morning.\n\nSkipped the gym.')
+    expect(r.body.data.entry.prompt).toBe('One honest line about today.')
+  })
+
+  it('workouts: new exercise created once, matched case-insensitively after; PR; linked block done', async () => {
+    const first = await call(keyA, 'POST', '/v1/workouts', {
+      date: isoAdd(TODAY, -1),
+      exercises: [{ exercise: 'Zercher Squat', sets: [{ reps: 5, weight: 135 }, { reps: 5, weight: 135 }] }],
+    })
+    expect(first.status, JSON.stringify(first.body)).toBe(201)
+    expect(first.body.data.exercises[0].created).toBe(true)
+    expect(first.body.data.prs).toEqual([])
+
+    const second = await call(keyA, 'POST', '/v1/workouts', {
+      name: 'Legs', block: 'a gym',
+      exercises: [{ exercise: 'zercher squat', sets: [{ reps: 5, weight: 145 }, { reps: 3, weight: 145 }] }],
+    })
+    expect(second.status, JSON.stringify(second.body)).toBe(201)
+    expect(second.body.data.exercises[0].created).toBe(false)
+    expect(second.body.data.prs).toEqual([{ exercise: 'Zercher Squat', weight: 145, unit: 'lb', previous_best: 135 }])
+    expect(second.body.summary).toContain('New Zercher Squat PR — 145 lb (was 135).')
+    expect(second.body.summary).toContain('Marked a gym done.')
+
+    const { count } = await admin.from('exercises').select('id', { count: 'exact', head: true }).eq('user_id', A.id).ilike('name', 'zercher squat')
+    expect(count).toBe(1)
+    const { data: gym } = await admin.from('blocks').select('status').eq('id', A.gym).single()
+    expect(gym!.status).toBe('done')
+    const { data: sets } = await admin.from('workout_sets').select('set_number, reps, weight, unit, workout_exercises!inner(workout_id)')
+      .eq('workout_exercises.workout_id', second.body.data.workout.id).order('set_number')
+    expect(sets!.map((s: Any) => [s.set_number, s.reps, Number(s.weight), s.unit])).toEqual([[1, 5, 145, 'lb'], [2, 3, 145, 'lb']])
+  })
+})
+
+describe('scopes and validation', () => {
+  it('a read-only key cannot write (403) but can read', async () => {
+    expect((await call(keyAro, 'POST', '/v1/blocks', { title: 'Nope' })).status).toBe(403)
+    expect((await call(keyAro, 'GET', '/v1/today')).status).toBe(200)
+  })
+
+  it('malformed bodies → 400 naming the problem', async () => {
+    const cases: [unknown, RegExp][] = [
+      [{ title: 'X', start_time: '9am' }, /start_time must be HH:MM/],
+      [{ title: '' }, /title can't be empty/],
+      [{ title: 'X', colour: 'red' }, /unknown field "colour"/],
+      [{ title: 'X', start_time: '10:00', end_time: '09:00' }, /end_time must be after start_time/],
+      [{ title: 'X', date: '2026-02-30' }, /date must be YYYY-MM-DD/],
+      ['{not json', /valid JSON/],
+      [[1, 2], /JSON object/],
+    ]
+    for (const [body, msg] of cases) {
+      const r = await call(keyA, 'POST', '/v1/blocks', body)
+      expect(r.status, JSON.stringify(body)).toBe(400)
+      expect(r.body.error).toMatch(msg)
+    }
+    const w = await call(keyA, 'POST', '/v1/workouts', { exercises: [{ exercise: 'Bench', sets: [{}] }] })
+    expect(w.status).toBe(400)
+    expect(w.body.error).toMatch(/needs reps or weight/)
+  })
+
+  it('wrong method on a real path → 405; unknown path → 404', async () => {
+    expect((await call(keyA, 'DELETE', `/v1/blocks/${A.gym}`)).status).toBe(405)
+    expect((await call(keyA, 'POST', '/v1/nope', {})).status).toBe(404)
+  })
+})
+
+describe("isolation — A's key against B's rows", () => {
+  it('every id of B\'s is "not found", and B\'s rows are untouched', async () => {
+    const tries: [string, string, unknown][] = [
+      ['POST', `/v1/blocks/${B.gym}/complete`, undefined],
+      ['POST', `/v1/blocks/${B.gym}/drop`, undefined],
+      ['PATCH', `/v1/blocks/${B.gym}`, { start_time: '06:00' }],
+      ['POST', `/v1/goals/${B.goal}/progress`, { value: 1 }],
+      ['POST', '/v1/track', { sub_goal: B.water, value: 1 }],
+      ['POST', '/v1/blocks', { title: 'x', bucket: B.bucket }],
+      ['POST', '/v1/blocks', { title: 'x', sub_goal_id: B.run }],
+      ['POST', '/v1/tasks', { title: 'x', bucket: B.bucket }],
+      ['POST', '/v1/workouts', { block: B.gym, exercises: [{ exercise: 'Row', sets: [{ reps: 1 }] }] }],
+      // …and by name: B's titles simply aren't there for A.
+      ['POST', '/v1/blocks/b%20gym/complete', undefined],
+      ['POST', '/v1/goals/b%20cut/progress', { value: 1 }],
+      ['POST', '/v1/track', { sub_goal: 'b water', value: 1 }],
+    ]
+    for (const [method, path, body] of tries) {
+      const r = await call(keyA, method, path, body)
+      expect(r.status, `${method} ${path}`).toBe(404)
+    }
+    const { data: gym } = await admin.from('blocks').select('status, start_time').eq('id', B.gym).single()
+    expect(gym).toEqual({ status: 'planned', start_time: '18:00:00' })
+    const { count: prog } = await admin.from('chief_goal_progress').select('id', { count: 'exact', head: true }).eq('chief_goal_id', B.goal)
+    expect(prog).toBe(0)
+    const { count: logs } = await admin.from('track_logs').select('id', { count: 'exact', head: true }).eq('sub_goal_id', B.water)
+    expect(logs).toBe(0)
+  })
+
+  it("B's task id is not found for A", async () => {
+    const t = await call(keyB, 'POST', '/v1/tasks', { title: 'B secret task' })
+    expect(t.status).toBe(201)
+    expect((await call(keyA, 'POST', `/v1/tasks/${t.body.data.task.id}/complete`)).status).toBe(404)
+    expect((await call(keyA, 'PATCH', `/v1/tasks/${t.body.data.task.id}`, { title: 'pwned' })).status).toBe(404)
+    const { data } = await admin.from('tasks').select('status, title').eq('id', t.body.data.task.id).single()
+    expect(data).toEqual({ status: 'todo', title: 'B secret task' })
+  })
+
+  it("A's reads never show B's rows", async () => {
+    const r = await call(keyA, 'GET', '/v1/today')
+    expect(JSON.stringify(r.body)).not.toContain('b gym')
+    expect(JSON.stringify(r.body)).not.toContain('B secret task')
+    const g = await call(keyA, 'GET', '/v1/goals')
+    expect(JSON.stringify(g.body)).not.toContain('b cut')
+  })
+})
+
+describe('activity log + undo', () => {
+  it('every write is logged with before/after; the browser can read it but not write it', async () => {
+    const { data } = await A.client.from('agent_actions').select('id, summary, undoable, changes, api_keys(name)').eq('id', actions.move).single()
+    expect(data!.summary).toBe('Moved Deep work to 2pm–3pm today.')
+    expect(data!.undoable).toBe(true)
+    expect((data!.api_keys as Any).name).toBe('A rw')
+    const change = (data!.changes as Any[]).find(c => c.table === 'blocks')
+    expect(change.before.start_time).toBe('09:00:00')
+    expect(change.after.start_time).toBe('14:00:00')
+
+    const { error } = await A.client.from('agent_actions').insert({ user_id: A.id, method: 'POST', path: '/x', summary: 'forged' })
+    expect(error, 'browser insert should be refused').not.toBeNull()
+    const { data: none } = await B.client.from('agent_actions').select('id').eq('id', actions.move)
+    expect(none).toEqual([])
+  })
+
+  it('refuses to undo the move while the later "complete" still stands (changed since)', async () => {
+    const { error } = await A.client.rpc('undo_agent_action', { p_id: actions.move })
+    expect(error?.message).toMatch(/Changed since/)
+  })
+
+  it('B cannot undo A\'s action; non-undoable actions refuse', async () => {
+    expect((await B.client.rpc('undo_agent_action', { p_id: actions.complete })).error).not.toBeNull()
+    expect((await A.client.rpc('undo_agent_action', { p_id: actions.track })).error?.message).toMatch(/can't be undone/)
+  })
+
+  it('undo complete → undo move → undo create walks it all the way back', async () => {
+    const u1 = await A.client.rpc('undo_agent_action', { p_id: actions.complete })
+    expect(u1.error).toBeNull()
+    expect(u1.data).toBe('Undone: Marked Deep work done.')
+
+    const u2 = await A.client.rpc('undo_agent_action', { p_id: actions.move })
+    expect(u2.error).toBeNull()
+    const { data: blk } = await admin.from('agent_actions').select('target_id').eq('id', actions.create).single()
+    const { data: moved } = await admin.from('blocks').select('start_time, end_time, status, task_id').eq('id', blk!.target_id).single()
+    expect(moved).toMatchObject({ start_time: '09:00:00', end_time: '10:00:00', status: 'planned' })
+
+    const u3 = await A.client.rpc('undo_agent_action', { p_id: actions.create })
+    expect(u3.error).toBeNull()
+    const { data: gone } = await admin.from('blocks').select('status').eq('id', blk!.target_id).single()
+    expect(gone!.status).toBe('dropped')
+    const { data: task } = await admin.from('tasks').select('status').eq('id', moved!.task_id).single()
+    expect(task!.status).toBe('dropped')
+
+    expect((await A.client.rpc('undo_agent_action', { p_id: actions.create })).error?.message).toMatch(/Already undone/)
+  })
+
+  it('undoing a completed task puts the task and its block back to planned', async () => {
+    const u = await A.client.rpc('undo_agent_action', { p_id: actions.taskDone })
+    expect(u.error).toBeNull()
+    const { data } = await admin.from('tasks').select('status, completed_at, blocks(status)').eq('title', 'File taxes').eq('user_id', A.id).single()
+    expect(data).toMatchObject({ status: 'todo', completed_at: null })
+    expect((data!.blocks as Any[]).map(b => b.status)).toEqual(['planned'])
+  })
+})
