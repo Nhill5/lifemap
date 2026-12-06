@@ -14,6 +14,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      api_keys: {
+        Row: {
+          created_at: string
+          id: string
+          key_hash: string
+          last_used_at: string | null
+          name: string
+          prefix: string
+          revoked_at: string | null
+          scopes: string[]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          key_hash: string
+          last_used_at?: string | null
+          name: string
+          prefix: string
+          revoked_at?: string | null
+          scopes?: string[]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          key_hash?: string
+          last_used_at?: string | null
+          name?: string
+          prefix?: string
+          revoked_at?: string | null
+          scopes?: string[]
+          user_id?: string
+        }
+        Relationships: []
+      }
       blocks: {
         Row: {
           date: string
@@ -852,6 +888,14 @@ export type Database = {
     Functions: {
       complete_onboarding: {
         Args: { p_buckets: Json }
+        Returns: undefined
+      }
+      create_api_key: {
+        Args: { p_name: string; p_scopes?: string[] }
+        Returns: string
+      }
+      revoke_api_key: {
+        Args: { p_id: string }
         Returns: undefined
       }
       set_primary_chief_goal: {

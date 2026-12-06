@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { useSettings } from '@/contexts/SettingsContext'
 import { useFitbit } from '@/hooks/useFitbit'
 import { useNotifications } from '@/hooks/useNotifications'
+import { useApiKeys } from '@/hooks/useApiKeys'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { NOTIFICATION_TYPES, DAILY_BUDGET } from '@/lib/notifications'
@@ -261,6 +262,8 @@ export function SettingsPage() {
           )}
         </div>
 
+        <ConnectedAssistants />
+
         {/* Notifications */}
         <div style={cardStyle}>
           <div style={labelStyle}>Notifications</div>
@@ -322,5 +325,167 @@ export function SettingsPage() {
         </div>
       </div>
     </AppShell>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Connected assistants — agent API keys (Muse, Claude, …).            */
+/*  The plaintext key lives only in this component's state, only until */
+/*  "Done"; after that the UI knows the prefix and nothing more.        */
+/* ------------------------------------------------------------------ */
+
+function timeAgo(iso: string): string {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`
+  return `${Math.floor(s / 86400)}d ago`
+}
+
+function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+function ConnectedAssistants() {
+  const api = useApiKeys()
+  const [name, setName] = useState('Muse')
+  const [allowWrite, setAllowWrite] = useState(false)
+  const [fresh, setFresh] = useState<string | null>(null)   // plaintext, shown once
+  const [copied, setCopied] = useState(false)
+  const [armed, setArmed] = useState<string | null>(null)   // key id awaiting 2nd tap
+
+  // Second tap must come within 3s, or Revoke un-arms itself.
+  useEffect(() => {
+    if (!armed) return
+    const t = setTimeout(() => setArmed(null), 3000)
+    return () => clearTimeout(t)
+  }, [armed])
+
+  async function create() {
+    const key = await api.create(name, allowWrite)
+    if (key) { setFresh(key); setCopied(false) }
+  }
+
+  async function copy() {
+    if (!fresh) return
+    try {
+      await navigator.clipboard.writeText(fresh)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      /* clipboard blocked — the key is still selectable in the box */
+    }
+  }
+
+  async function revoke(id: string) {
+    if (armed !== id) { setArmed(id); return }
+    setArmed(null)
+    await api.revoke(id)
+  }
+
+  const inputStyle: CSSProperties = {
+    flex: 1, background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)',
+    padding: '9px 12px', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', outline: 'none',
+    boxSizing: 'border-box', minWidth: 0,
+  }
+  const pillOn: CSSProperties = { background: 'var(--text)', color: 'var(--bg)', borderColor: 'var(--text)' }
+
+  return (
+    <div style={cardStyle}>
+      <div style={labelStyle}>Connected assistants</div>
+      <p style={{ fontSize: 13.5, color: 'var(--text-dim)', marginBottom: 16, lineHeight: 1.5 }}>
+        Let an assistant like Muse read your day — and, if you allow it, make changes.
+        Each key works until you revoke it.
+      </p>
+
+      {api.error && <p style={{ fontSize: 13, color: 'var(--warm)', marginBottom: 12 }}>{api.error}</p>}
+
+      {fresh ? (
+        /* The one and only time the plaintext is on screen */
+        <div style={{ marginBottom: 18 }}>
+          <div
+            style={{
+              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', fontSize: 12.5,
+              background: 'var(--bg)', border: '1px solid var(--line-strong)', borderRadius: 'var(--r-sm)',
+              padding: '10px 12px', wordBreak: 'break-all', userSelect: 'all', marginBottom: 10,
+            }}
+          >
+            {fresh}
+          </div>
+          <p style={{ fontSize: 13, color: 'var(--warm)', marginBottom: 12 }}>
+            Copy it now — you won't see it again.
+          </p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button variant="primary" onClick={copy}>{copied ? 'Copied ✓' : 'Copy key'}</Button>
+            <Button onClick={() => { setFresh(null); setCopied(false) }}>Done</Button>
+          </div>
+        </div>
+      ) : (
+        <div style={{ marginBottom: 18 }}>
+          <div style={{ display: 'flex', gap: 8, maxWidth: 420, marginBottom: 12 }}>
+            <input
+              value={name} onChange={e => setName(e.target.value)} maxLength={60}
+              placeholder="Assistant name" style={inputStyle}
+              onKeyDown={e => e.key === 'Enter' && name.trim() && !api.busy && create()}
+            />
+            <Button variant="primary" onClick={create} disabled={!name.trim() || api.busy}>
+              {api.busy ? 'Creating…' : 'Create key'}
+            </Button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>Allow changes</span>
+            <div className="seg-pills">
+              {([false, true] as const).map(v => (
+                <div
+                  key={String(v)}
+                  className={`seg-pill ${allowWrite === v ? 'on' : ''}`}
+                  onClick={() => setAllowWrite(v)}
+                  style={allowWrite === v ? pillOn : {}}
+                >
+                  {v ? 'On' : 'Off'}
+                </div>
+              ))}
+            </div>
+            <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>
+              {allowWrite ? 'It can move blocks, finish tasks, log workouts.' : 'Read-only: it can look, not touch.'}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {api.keys.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {api.keys.map(k => {
+            const revoked = !!k.revoked_at
+            return (
+              <div
+                key={k.id}
+                style={{
+                  display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
+                  padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)',
+                  opacity: revoked ? 0.45 : 1,
+                }}
+              >
+                <div style={{ flex: 1, minWidth: 160 }}>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>{k.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 2 }}>
+                    <span style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' }}>{k.prefix}…</span>
+                    {' · '}{k.scopes.includes('write') ? 'Read + changes' : 'Read'}
+                    {' · '}{revoked
+                      ? `Revoked ${shortDate(k.revoked_at!)}`
+                      : k.last_used_at ? `last used ${timeAgo(k.last_used_at)}` : 'never used'}
+                  </div>
+                </div>
+                {!revoked && (
+                  <Button size="sm" onClick={() => revoke(k.id)} disabled={api.busy}>
+                    {armed === k.id ? 'Tap again to revoke' : 'Revoke'}
+                  </Button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </div>
   )
 }

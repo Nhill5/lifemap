@@ -45,6 +45,20 @@ export interface QuietHours {
 
 export type OnboardingState = 'not_started' | 'buckets' | 'goals' | 'first_plan' | 'complete'
 
+/* ---- Agent API keys ---- */
+export type ApiScope = 'read' | 'write'
+
+/** What the browser may see of a key — never the hash (column grant omits it). */
+export interface ApiKey {
+  id: string
+  name: string
+  prefix: string                    // 'lm_live_' + 8 chars
+  scopes: ApiScope[]
+  last_used_at: string | null
+  created_at: string
+  revoked_at: string | null
+}
+
 /* ---- Core structure ---- */
 export interface Bucket {
   id: string
