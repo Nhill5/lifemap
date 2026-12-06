@@ -1,0 +1,356 @@
+// Pure logic for the agent API — no Deno APIs, no network, no imports — so
+// vitest can run it (src/test/next.test.ts) and the edge function can ship it
+// beside index.ts. Every rule here mirrors the app; the source each one ports
+// is named on it, so the API and the Now screen never disagree.
+
+/* ------------------------------------------------------------------ */
+/*  Time & dates                                                        */
+/* ------------------------------------------------------------------ */
+
+/** 'HH:MM' or Postgres 'HH:MM:SS' → minutes from midnight (seconds ignored). */
+export function toMin(t: string): number {
+  const [h, m] = t.split(':')
+  return Number(h) * 60 + Number(m)
+}
+
+/** minutes → 'HH:MM', clamped to the day (useClock.minutesToTime). */
+export function hhmm(min: number): string {
+  const m = Math.max(0, Math.min(1439, Math.round(min)))
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+/** 'HH:MM[:SS]' | null → 'HH:MM' | null — the API never leaks seconds. */
+export function trimTime(t: string | null): string | null {
+  return t ? t.slice(0, 5) : null
+}
+
+/** minutes → '3:00pm' — for summaries a voice assistant reads aloud. */
+export function fmt12(min: number): string {
+  const h = Math.floor(min / 60) % 24
+  const m = min % 60
+  const ap = h >= 12 ? 'pm' : 'am'
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return m === 0 ? `${h12}${ap}` : `${h12}:${String(m).padStart(2, '0')}${ap}`
+}
+
+/** The user's local date + minutes-from-midnight (port of notify-dispatch). */
+export function localParts(tz: string, now: Date = new Date()): { date: string; minutes: number } {
+  let date: string, time: string
+  try {
+    date = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(now)
+    time = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(now)
+  } catch {
+    date = now.toISOString().slice(0, 10)
+    time = now.toISOString().slice(11, 16)
+  }
+  // Some ICU builds format midnight as 24:00.
+  const minutes = toMin(time) % 1440
+  return { date, minutes }
+}
+
+/** A real calendar date in YYYY-MM-DD (rejects 2026-02-30). */
+export function isIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false
+  const d = new Date(s + 'T00:00:00Z')
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+
+/** ISO date + n days. UTC math, so the host's timezone can't shift it. */
+export function isoAdd(iso: string, n: number): string {
+  const d = new Date(iso + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+/** Whole days from a to b (b − a). */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(b.slice(0, 10) + 'T00:00:00Z') - Date.parse(a.slice(0, 10) + 'T00:00:00Z')) / 86_400_000)
+}
+
+/** 0=Sun … 6=Sat (src/lib/week.ts weekdayOf). */
+export function weekdayOf(iso: string): number {
+  return new Date(iso + 'T00:00:00Z').getUTCDay()
+}
+
+/** Monday–Sunday week containing iso (src/lib/week.ts weekRange). */
+export function weekRange(iso: string): { start: string; end: string } {
+  const day = weekdayOf(iso)
+  const start = isoAdd(iso, day === 0 ? -6 : 1 - day)
+  return { start, end: isoAdd(start, 6) }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Now / Next                                                          */
+/* ------------------------------------------------------------------ */
+
+export interface NextBlock {
+  id: string
+  title: string
+  start: string | null   // 'HH:MM[:SS]'
+  end: string | null
+  status: string         // planned | done | missed | moved
+  is_major?: boolean
+  bucket?: string | null
+  date?: string
+}
+
+export interface BehindSubGoal {
+  id: string
+  title: string
+  bucket: string | null
+  deficit: number        // cadence_per_week − this week's planned/done
+  isPrimaryGoal: boolean // belongs to a bucket's chief (is_primary) goal
+}
+
+export interface DueTask {
+  id: string
+  title: string
+  due_date: string
+  is_major: boolean
+}
+
+export interface NextInput {
+  nowMin: number
+  today: string
+  committed: boolean
+  blocks: NextBlock[]      // today's, dropped already excluded
+  triage: NextBlock[]      // yesterday's still-planned
+  behind: BehindSubGoal[]
+  dueTasks?: DueTask[]     // tasks.due_date — unused by the app today
+}
+
+export type SuggestionKind =
+  | 'continue' | 'get_ready' | 'todo' | 'task' | 'triage' | 'sub_goal' | 'commit' | 'open'
+
+export interface Suggestion {
+  kind: SuggestionKind
+  text: string
+  ref?: { type: 'block' | 'task' | 'sub_goal'; id: string; title: string }
+}
+
+export interface NextResult {
+  now: NextBlock | null
+  next: NextBlock | null
+  suggestion: Suggestion
+  reason: string
+}
+
+/** Lead time that turns "next" into "get ready". */
+export const GET_READY_MIN = 15
+/** Smallest free window worth filling with something. */
+export const MIN_FREE_MIN = 15
+/** Before this, an uncommitted day gets "commit today's plan". */
+export const COMMIT_BY_MIN = 12 * 60
+
+const isTimed = (b: NextBlock) => !!b.start && !!b.end
+const live = (b: NextBlock) => b.status !== 'missed' && b.status !== 'moved'
+const byStart = (a: NextBlock, b: NextBlock) => toMin(a.start!) - toMin(b.start!)
+
+/**
+ * What to do right now. current/next follow NowPage.tsx:247-270 exactly:
+ * timed blocks only, missed/moved never count, start inclusive, end
+ * exclusive, a done block can still be "now". Then, in order: keep going →
+ * get ready (≤15 min) → fill free time (major to-do → to-do → task due →
+ * yesterday's leftover → sub-goal furthest behind its week) → commit the day
+ * (before noon) → open time.
+ */
+export function decideNext(input: NextInput): NextResult {
+  const { nowMin, committed } = input
+  const timed = input.blocks.filter(b => isTimed(b) && live(b)).sort(byStart)
+
+  const now = timed.find(b => toMin(b.start!) <= nowMin && nowMin < toMin(b.end!)) ?? null
+  const next = timed.find(b => toMin(b.start!) > nowMin) ?? null
+
+  // 1. Mid-block and it isn't done yet — stay with it.
+  if (now && now.status === 'planned') {
+    const left = toMin(now.end!) - nowMin
+    return {
+      now, next,
+      suggestion: { kind: 'continue', text: `Keep going on ${now.title} — ${left} min left.`, ref: blockRef(now) },
+      reason: `${now.title} runs until ${fmt12(toMin(now.end!))}.`,
+    }
+  }
+
+  // 2. Something starts soon.
+  if (next) {
+    const gap = toMin(next.start!) - nowMin
+    if (gap <= GET_READY_MIN) {
+      return {
+        now, next,
+        suggestion: { kind: 'get_ready', text: `Get ready for ${next.title} at ${fmt12(toMin(next.start!))}.`, ref: blockRef(next) },
+        reason: `${next.title} starts in ${gap} min.`,
+      }
+    }
+  }
+
+  // 3. Free time: fill it with the best open item.
+  const free = (next ? toMin(next.start!) : 24 * 60) - nowMin
+  const until = next ? ` before ${next.title} at ${fmt12(toMin(next.start!))}` : ''
+  if (free >= MIN_FREE_MIN) {
+    const fill = pickFill(input)
+    if (fill) {
+      return {
+        now, next, suggestion: fill.suggestion,
+        reason: `You have ${spanMin(free)} free${until}; ${fill.why}.`,
+      }
+    }
+  }
+
+  // 4. The day isn't committed yet and it's still morning.
+  if (!committed && nowMin < COMMIT_BY_MIN) {
+    return {
+      now, next,
+      suggestion: { kind: 'commit', text: "Commit today's plan." },
+      reason: 'Nothing is pressing yet and today isn\'t committed — two minutes to lock it in.',
+    }
+  }
+
+  // 5. Nothing to do.
+  return {
+    now, next,
+    suggestion: {
+      kind: 'open',
+      text: next ? `Nothing to do until ${next.title} at ${fmt12(toMin(next.start!))}.` : 'Nothing scheduled — your time is open.',
+    },
+    reason: next ? `Your next block is ${next.title}.` : 'No blocks, to-dos or catch-up items are left for today.',
+  }
+}
+
+function pickFill(input: NextInput): { suggestion: Suggestion; why: string } | null {
+  const untimed = input.blocks.filter(b => !b.start && b.status === 'planned')
+
+  const major = untimed.find(b => b.is_major)
+  if (major) return { suggestion: todo(major), why: `${major.title} is a major to-do for today` }
+
+  if (untimed[0]) return { suggestion: todo(untimed[0]), why: `${untimed[0].title} is on today's to-do list` }
+
+  const tasks = [...(input.dueTasks ?? [])]
+    .filter(t => t.due_date <= input.today)
+    .sort((a, b) => Number(b.is_major) - Number(a.is_major) || a.due_date.localeCompare(b.due_date))
+  if (tasks[0]) {
+    const t = tasks[0]
+    const when = t.due_date < input.today ? 'overdue' : 'due today'
+    return {
+      suggestion: { kind: 'task', text: `Do ${t.title} (${when}).`, ref: { type: 'task', id: t.id, title: t.title } },
+      why: `${t.title} is ${when}`,
+    }
+  }
+
+  const left = input.triage.find(b => b.status === 'planned')
+  if (left) {
+    return {
+      suggestion: { kind: 'triage', text: `Finish ${left.title} from yesterday — or let it go.`, ref: blockRef(left) },
+      why: `${left.title} was left planned yesterday`,
+    }
+  }
+
+  const behind = [...input.behind]
+    .filter(s => s.deficit > 0)
+    .sort((a, b) => Number(b.isPrimaryGoal) - Number(a.isPrimaryGoal) || b.deficit - a.deficit)
+  if (behind[0]) {
+    const s = behind[0]
+    return {
+      suggestion: { kind: 'sub_goal', text: `Fit in ${s.title}.`, ref: { type: 'sub_goal', id: s.id, title: s.title } },
+      why: `${s.title} is ${s.deficit} short of its weekly target`,
+    }
+  }
+  return null
+}
+
+function todo(b: NextBlock): Suggestion {
+  return { kind: 'todo', text: `Knock out ${b.title}.`, ref: blockRef(b) }
+}
+
+function blockRef(b: NextBlock) {
+  return { type: 'block' as const, id: b.id, title: b.title }
+}
+
+function spanMin(min: number): string {
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60), m = min % 60
+  return m ? `${h}h ${m}m` : `${h}h`
+}
+
+/* ------------------------------------------------------------------ */
+/*  Consistency — port of src/lib/consistency.ts (keep in step)         */
+/* ------------------------------------------------------------------ */
+
+export interface ScoreBlock { date: string; status: string; bucketId: string | null }
+export interface BucketScore { done: number; countable: number; pct: number | null }
+
+export function computeConsistency(params: {
+  blocks: ScoreBlock[]
+  committedDates: Set<string>
+  buckets: { id: string; state: string }[]
+  today: string
+  windowDays?: number
+}) {
+  const { blocks, committedDates, buckets, today, windowDays = 14 } = params
+  const start = isoAdd(today, -(windowDays - 1))
+  const finalize = (done: number, countable: number): BucketScore =>
+    ({ done, countable, pct: countable === 0 ? null : done / countable })
+
+  const countable = blocks.filter(b =>
+    b.date >= start && b.date <= today && committedDates.has(b.date) &&
+    (b.status === 'done' || b.status === 'missed'))
+
+  const overall = finalize(countable.filter(b => b.status === 'done').length, countable.length)
+
+  const byBucket: Record<string, BucketScore> = {}
+  for (const bucket of buckets) {
+    const bs = countable.filter(b => b.bucketId === bucket.id)
+    byBucket[bucket.id] = finalize(bs.filter(b => b.status === 'done').length, bs.length)
+  }
+
+  let wSum = 0, wTotal = 0
+  for (const bucket of buckets) {
+    if (bucket.state === 'parked') continue
+    const s = byBucket[bucket.id]
+    if (s.pct == null) continue
+    wSum += s.pct * s.countable
+    wTotal += s.countable
+  }
+  const lifeGpa = wTotal === 0 ? null : Math.round((wSum / wTotal) * 4 * 10) / 10
+
+  return { overall, byBucket, lifeGpa, windowDays }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Goal pace — the math of src/lib/pace.ts computePace (no UI text)    */
+/* ------------------------------------------------------------------ */
+
+export interface PaceInput {
+  baseline_value: number | null
+  target_value: number | null
+  deadline: string | null
+  created_at: string
+}
+
+export interface Pace {
+  hasData: boolean
+  current: number | null
+  pct: number           // 0–100, progress baseline → target
+  expectedPct: number   // where you'd be on a straight line to the deadline
+  onPace: boolean
+  daysLeft: number | null
+}
+
+export function computePace(goal: PaceInput, latest: number | null, today: string): Pace {
+  const { target_value: target, baseline_value: baseline, deadline } = goal
+  const current = latest ?? baseline
+  const none: Pace = { hasData: false, current, pct: 0, expectedPct: 0, onPace: true, daysLeft: deadline ? daysBetween(today, deadline) : null }
+  if (target == null || baseline == null || !deadline || target === baseline) return none
+
+  const cur = current ?? baseline
+  const pct = Math.max(0, Math.min(100, ((cur - baseline) / (target - baseline)) * 100))
+  const totalDays = daysBetween(goal.created_at, deadline)
+  const elapsed = daysBetween(goal.created_at, today)
+  const expectedPct = totalDays > 0 ? Math.max(0, Math.min(100, (elapsed / totalDays) * 100)) : 0
+
+  return {
+    hasData: true, current: cur,
+    pct: Math.round(pct), expectedPct: Math.round(expectedPct),
+    onPace: pct + 0.5 >= expectedPct,
+    daysLeft: daysBetween(today, deadline),
+  }
+}

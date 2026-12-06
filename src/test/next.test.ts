@@ -1,0 +1,169 @@
+import { describe, it, expect } from 'vitest'
+import {
+  decideNext, localParts, weekRange, isIsoDate, isoAdd, toMin, fmt12, computePace, computeConsistency,
+  type NextBlock, type NextInput,
+} from '../../supabase/functions/agent-api/next.ts'
+
+const at = (h: number, m = 0) => h * 60 + m
+const blk = (id: string, start: string | null, end: string | null, status = 'planned', extra: Partial<NextBlock> = {}): NextBlock =>
+  ({ id, title: id, start, end, status, ...extra })
+
+function input(over: Partial<NextInput>): NextInput {
+  return { nowMin: at(9), today: '2026-12-07', committed: true, blocks: [], triage: [], behind: [], ...over }
+}
+
+describe('decideNext — mirrors NowPage', () => {
+  it('mid-block: keep going, with minutes left (start inclusive)', () => {
+    const r = decideNext(input({ nowMin: at(9), blocks: [blk('Gym', '09:00:00', '10:00:00'), blk('Read', '11:00:00', '12:00:00')] }))
+    expect(r.now?.id).toBe('Gym')
+    expect(r.next?.id).toBe('Read')
+    expect(r.suggestion.kind).toBe('continue')
+    expect(r.suggestion.text).toContain('60 min left')
+  })
+
+  it('end is exclusive: at 10:00 the 9–10 block is over', () => {
+    const r = decideNext(input({ nowMin: at(10), blocks: [blk('Gym', '09:00', '10:00')] }))
+    expect(r.now).toBeNull()
+  })
+
+  it('a done current block is still "now" but no longer the suggestion', () => {
+    const r = decideNext(input({
+      nowMin: at(9, 30),
+      blocks: [blk('Gym', '09:00', '10:00', 'done'), blk('Report', null, null, 'planned', { is_major: true })],
+    }))
+    expect(r.now?.id).toBe('Gym')
+    expect(r.suggestion.kind).toBe('todo')
+    expect(r.suggestion.ref?.id).toBe('Report')
+  })
+
+  it('missed and moved blocks never count as now or next', () => {
+    const r = decideNext(input({
+      nowMin: at(9, 30),
+      blocks: [blk('A', '09:00', '10:00', 'missed'), blk('B', '11:00', '12:00', 'moved'), blk('C', '13:00', '14:00')],
+    }))
+    expect(r.now).toBeNull()
+    expect(r.next?.id).toBe('C')
+  })
+
+  it('next within 15 min → get ready', () => {
+    const r = decideNext(input({ nowMin: at(14, 50), blocks: [blk('Call', '15:00', '15:30')] }))
+    expect(r.suggestion.kind).toBe('get_ready')
+    expect(r.suggestion.text).toBe('Get ready for Call at 3pm.')
+  })
+
+  it('between blocks: a major untimed to-do beats a plain one', () => {
+    const r = decideNext(input({
+      nowMin: at(10),
+      blocks: [blk('Lunch', '12:00', '13:00'), blk('Email', null, null), blk('Taxes', null, null, 'planned', { is_major: true })],
+    }))
+    expect(r.suggestion.ref?.id).toBe('Taxes')
+    expect(r.reason).toContain('2h free before Lunch at 12pm')
+  })
+
+  it('under 15 min left in the day: nothing new is suggested', () => {
+    // (Before a block, any gap ≤15 min is already "get ready" — end of day is the only short gap.)
+    const r = decideNext(input({ nowMin: at(23, 50), blocks: [blk('Email', null, null)] }))
+    expect(r.suggestion.kind).toBe('open')
+  })
+
+  it("yesterday's leftover comes after today's to-dos", () => {
+    const r = decideNext(input({ triage: [blk('Essay', '18:00', '19:00')] }))
+    expect(r.suggestion.kind).toBe('triage')
+    const r2 = decideNext(input({ triage: [blk('Essay', '18:00', '19:00')], blocks: [blk('Email', null, null)] }))
+    expect(r2.suggestion.ref?.id).toBe('Email')
+  })
+
+  it('behind sub-goal: the primary goal wins, then the biggest deficit', () => {
+    const r = decideNext(input({
+      behind: [
+        { id: 'run', title: 'Run', bucket: 'Fitness', deficit: 3, isPrimaryGoal: false },
+        { id: 'study', title: 'Study', bucket: 'School', deficit: 1, isPrimaryGoal: true },
+        { id: 'piano', title: 'Piano', bucket: 'Hobby', deficit: 2, isPrimaryGoal: true },
+      ],
+    }))
+    expect(r.suggestion.ref?.id).toBe('piano')
+    expect(r.reason).toContain('2 short of its weekly target')
+  })
+
+  it('an overdue major task outranks one due today', () => {
+    const r = decideNext(input({
+      dueTasks: [
+        { id: 't1', title: 'Due today', due_date: '2026-12-07', is_major: false },
+        { id: 't2', title: 'Late', due_date: '2026-12-01', is_major: true },
+        { id: 't3', title: 'Future', due_date: '2026-12-20', is_major: true },
+      ],
+    }))
+    expect(r.suggestion.ref?.id).toBe('t2')
+    expect(r.suggestion.text).toContain('overdue')
+  })
+
+  it('empty, uncommitted morning → commit the plan', () => {
+    const r = decideNext(input({ nowMin: at(8), committed: false }))
+    expect(r.suggestion.kind).toBe('commit')
+  })
+
+  it('empty, uncommitted afternoon → open time', () => {
+    const r = decideNext(input({ nowMin: at(15), committed: false }))
+    expect(r.suggestion.kind).toBe('open')
+    expect(r.suggestion.text).toBe('Nothing scheduled — your time is open.')
+  })
+})
+
+describe('time helpers', () => {
+  it('localParts: the same instant is a different day in Chicago than UTC', () => {
+    const instant = new Date('2026-12-07T03:30:00Z')   // 9:30pm Dec 6 in Chicago (CST, UTC−6)
+    expect(localParts('UTC', instant)).toEqual({ date: '2026-12-07', minutes: at(3, 30) })
+    expect(localParts('America/Chicago', instant)).toEqual({ date: '2026-12-06', minutes: at(21, 30) })
+  })
+
+  it('localParts: a bad timezone falls back to UTC instead of throwing', () => {
+    expect(localParts('Not/AZone', new Date('2026-12-07T03:30:00Z')).date).toBe('2026-12-07')
+  })
+
+  it('weekRange is Monday–Sunday; a Sunday belongs to the week before', () => {
+    expect(weekRange('2026-12-06')).toEqual({ start: '2026-11-30', end: '2026-12-06' })   // Sunday
+    expect(weekRange('2026-12-07')).toEqual({ start: '2026-12-07', end: '2026-12-13' })   // Monday
+  })
+
+  it('isIsoDate rejects impossible dates; isoAdd crosses months', () => {
+    expect(isIsoDate('2026-02-30')).toBe(false)
+    expect(isIsoDate('2026-12-07')).toBe(true)
+    expect(isIsoDate('12/07/2026')).toBe(false)
+    expect(isoAdd('2026-11-30', 1)).toBe('2026-12-01')
+  })
+
+  it('toMin reads Postgres HH:MM:SS; fmt12 reads aloud', () => {
+    expect(toMin('18:30:00')).toBe(at(18, 30))
+    expect(fmt12(at(0))).toBe('12am')
+    expect(fmt12(at(18, 5))).toBe('6:05pm')
+  })
+})
+
+describe('ported math', () => {
+  it('pace works for a losing goal (target below baseline)', () => {
+    const p = computePace({ baseline_value: 200, target_value: 180, deadline: '2027-01-31', created_at: '2026-11-01T10:00:00Z' }, 190, '2026-12-01')
+    expect(p.hasData).toBe(true)
+    expect(p.pct).toBe(50)
+    expect(p.onPace).toBe(true)        // 50% done, ~33% of the time gone
+  })
+
+  it('pace without a target has no data', () => {
+    expect(computePace({ baseline_value: null, target_value: 10, deadline: null, created_at: '2026-11-01' }, null, '2026-12-01').hasData).toBe(false)
+  })
+
+  it('consistency only counts committed days in the window', () => {
+    const c = computeConsistency({
+      blocks: [
+        { date: '2026-12-06', status: 'done', bucketId: 'b' },
+        { date: '2026-12-06', status: 'missed', bucketId: 'b' },
+        { date: '2026-12-05', status: 'done', bucketId: 'b' },     // not committed
+        { date: '2026-11-01', status: 'done', bucketId: 'b' },     // outside window
+      ],
+      committedDates: new Set(['2026-12-06', '2026-11-01']),
+      buckets: [{ id: 'b', state: 'steady' }],
+      today: '2026-12-07',
+    })
+    expect(c.overall).toEqual({ done: 1, countable: 2, pct: 0.5 })
+    expect(c.lifeGpa).toBe(2)
+  })
+})
