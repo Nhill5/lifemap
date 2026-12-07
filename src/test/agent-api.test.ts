@@ -17,7 +17,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes } from 'crypto'
 import { config } from 'dotenv'
 import { resolve } from 'path'
-import { isoAdd, localParts } from '../../supabase/functions/agent-api/next.ts'
+import { isoAdd, localParts, recurrenceDates } from '../../supabase/functions/agent-api/next.ts'
 
 config({ path: resolve(process.cwd(), '.env') })
 
@@ -506,5 +506,175 @@ describe('activity log + undo', () => {
     const { data } = await admin.from('tasks').select('status, completed_at, blocks(status)').eq('title', 'File taxes').eq('user_id', A.id).single()
     expect(data).toMatchObject({ status: 'todo', completed_at: null })
     expect((data!.blocks as Any[]).map(b => b.status)).toEqual(['planned'])
+  })
+})
+
+// ─────────────────────────────────────────────────────────────
+// Structure: buckets, goals, sub-goals — and undoing all of it
+// ─────────────────────────────────────────────────────────────
+describe('structure — buckets, goals, sub-goals', () => {
+  let k = ''                                        // own key: keeps keyA under its rate limit
+  const ids: Record<string, string> = {}
+  const acts: Record<string, string> = {}
+  const undo = (id: string) => A.client.rpc('undo_agent_action', { p_id: id })
+  const blocksOf = async (sub: string) => {
+    const { data } = await admin.from('blocks').select('id, date, start_time, end_time, status').eq('sub_goal_id', sub).order('date')
+    return (data ?? []) as Any[]
+  }
+  const MWF = recurrenceDates(TODAY, [1, 3, 5])
+
+  beforeAll(async () => {
+    k = newKey()
+    const { error } = await admin.from('api_keys').insert({ user_id: A.id, name: 'A structure', prefix: k.slice(0, 16), key_hash: sha(k), scopes: ['read', 'write'] })
+    if (error) throw new Error(error.message)
+  })
+
+  it('creates a bucket with its chief goal; a taken slot falls back to the first free one', async () => {
+    const r = await call(k, 'POST', '/v1/buckets', { name: 'Reading', slot: 'hobby', goal: { title: 'Read 12 books', target_value: 12, baseline_value: 0, target_unit: 'books', deadline: isoAdd(TODAY, 200) } })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.bucket).toMatchObject({ name: 'Reading', color: 'hobby', state: 'steady', archived_at: null })
+    expect(r.body.data.goal).toMatchObject({ title: 'Read 12 books', is_primary: true, status: 'active' })
+    ids.reading = r.body.data.bucket.id; ids.goal1 = r.body.data.goal.id; acts.createBucket = r.body.action_id
+
+    const fb = await call(k, 'POST', '/v1/buckets', { slot: 'hobby' })                   // hobby is taken
+    expect(fb.body.data.bucket).toMatchObject({ color: 'school', name: 'School' })         // first free + default name
+    expect(fb.body.summary).toContain('hobby was taken')
+  })
+
+  it('a life holds 5 buckets — the sixth is a 409', async () => {
+    await call(k, 'POST', '/v1/buckets', { name: 'Work stuff' })
+    const fifth = await call(k, 'POST', '/v1/buckets', { name: 'Glow up' })
+    expect(fifth.body.summary).toContain("That's all 5")
+    const sixth = await call(k, 'POST', '/v1/buckets', { name: 'One too many' })
+    expect(sixth.status).toBe(409)
+    expect(sixth.body.summary).toMatch(/already have 5 buckets/)
+  })
+
+  it('renames a bucket by name', async () => {
+    const r = await call(k, 'PATCH', '/v1/buckets/reading', { name: 'Books' })
+    expect(r.status).toBe(201)
+    expect(r.body.summary).toBe('Renamed Reading to Books.')
+  })
+
+  it('a recurring sub-goal fills 8 weeks on its days; a track-it one adds none', async () => {
+    const r = await call(k, 'POST', '/v1/sub-goals', { title: 'Morning read', goal: 'read 12 books', days: ['mon', 'wed', 'fri'], time: '06:00', duration_min: 45 })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.sub_goal).toMatchObject({ type: 'schedule_it', recurrence_days: [1, 3, 5], cadence_per_week: 3, recurrence_duration_min: 45, chief_goal_id: ids.goal1 })
+    expect(r.body.data.blocks_added).toBe(MWF.length)
+    expect(r.body.summary).toContain('Mon, Wed and Fri at 6am')
+    ids.morning = r.body.data.sub_goal.id
+    const bl = await blocksOf(ids.morning)
+    expect(bl.map(b => b.date)).toEqual(MWF)
+    expect(bl[0]).toMatchObject({ start_time: '06:00:00', end_time: '06:45:00', status: 'planned' })
+
+    const t = await call(k, 'POST', '/v1/sub-goals', { title: 'Pages', bucket: 'books', type: 'track_it', daily_target: 30, target_unit: 'pages' })
+    expect(t.body.data.blocks_added).toBe(0)
+    expect(t.body.data.sub_goal).toMatchObject({ chief_goal_id: ids.goal1, daily_target: 30, recurrence_days: null })
+    ids.pages = t.body.data.sub_goal.id
+
+    expect((await call(k, 'POST', '/v1/sub-goals', { title: 'x', bucket: 'books', type: 'track_it', days: ['mon'] })).status).toBe(400)
+    expect((await call(k, 'POST', '/v1/sub-goals', { title: 'x', bucket: 'books', days: ['funday'] })).body.error).toMatch(/isn't a weekday/)
+  })
+
+  it('editing the time rebuilds upcoming blocks, keeps done ones; Undo puts the old ones back', async () => {
+    const before = await blocksOf(ids.morning)
+    await admin.from('blocks').update({ status: 'done' }).eq('id', before[0].id)          // history to keep
+
+    const r = await call(k, 'PATCH', '/v1/sub-goals/morning%20read', { time: '07:00' })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.blocks_removed).toBe(MWF.length - 1)
+    expect(r.body.data.blocks_added).toBe(MWF.length - 1)
+    const after = await blocksOf(ids.morning)
+    expect(after.find(b => b.id === before[0].id)).toMatchObject({ status: 'done', start_time: '06:00:00' })
+    expect(after.filter(b => b.status === 'planned').every(b => b.start_time === '07:00:00' && b.end_time === '07:45:00')).toBe(true)
+
+    const u = await undo(r.body.action_id)
+    expect(u.error, u.error?.message).toBeNull()
+    const restored = await blocksOf(ids.morning)
+    const planned = restored.filter(b => b.status === 'planned')
+    expect(planned).toHaveLength(MWF.length - 1)
+    expect(planned.every(b => b.start_time === '06:00:00')).toBe(true)
+    expect(restored.filter(b => b.status === 'dropped').every(b => b.start_time === '07:00:00')).toBe(true)
+    const { data: sub } = await admin.from('sub_goals').select('recurrence_time').eq('id', ids.morning).single()
+    expect(sub!.recurrence_time).toBe('06:00:00')
+  })
+
+  it('make_chief swaps the chief; Undo swaps it back', async () => {
+    const g = await call(k, 'POST', '/v1/goals', { bucket: 'Books', title: 'Finish the trilogy' })
+    expect(g.body.data.goal.is_primary).toBe(false)
+    ids.goal2 = g.body.data.goal.id
+    const r = await call(k, 'PATCH', '/v1/goals/finish%20the%20trilogy', { make_chief: true })
+    expect(r.body.summary).toBe('"Finish the trilogy" is now the chief goal.')
+    const chief = async () => (await admin.from('chief_goals').select('id').eq('bucket_id', ids.reading).eq('status', 'active').eq('is_primary', true)).data!.map((x: Any) => x.id)
+    expect(await chief()).toEqual([ids.goal2])
+    expect((await undo(r.body.action_id)).error).toBeNull()
+    expect(await chief()).toEqual([ids.goal1])
+  })
+
+  it('dropping the chief unlinks its sub-goals and promotes the next; Undo restores it all', async () => {
+    const r = await call(k, 'POST', '/v1/goals/read%2012%20books/drop')
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.summary).toBe('Dropped the goal "Read 12 books". "Finish the trilogy" is now the chief goal.')
+    const { data: subs } = await admin.from('sub_goals').select('chief_goal_id').in('id', [ids.morning, ids.pages])
+    expect(subs!.every((x: Any) => x.chief_goal_id === null)).toBe(true)
+
+    expect((await undo(r.body.action_id)).error).toBeNull()
+    const { data: g1 } = await admin.from('chief_goals').select('status, is_primary').eq('id', ids.goal1).single()
+    expect(g1).toEqual({ status: 'active', is_primary: true })
+    const { data: g2 } = await admin.from('chief_goals').select('is_primary').eq('id', ids.goal2).single()
+    expect(g2!.is_primary).toBe(false)
+    const { data: relinked } = await admin.from('sub_goals').select('chief_goal_id').in('id', [ids.morning, ids.pages])
+    expect(relinked!.every((x: Any) => x.chief_goal_id === ids.goal1)).toBe(true)
+  })
+
+  it('archiving clears upcoming recurring blocks (history kept); Undo needs the colour free', async () => {
+    const r = await call(k, 'POST', '/v1/buckets/books/archive')
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.blocks_cleared).toBe(MWF.length - 1)
+    expect((await blocksOf(ids.morning)).filter(b => b.status === 'planned')).toHaveLength(0)
+    acts.archive = r.body.action_id
+
+    const taker = await call(k, 'POST', '/v1/buckets', { name: 'Art', slot: 'hobby' })   // the slot is free again
+    expect(taker.body.data.bucket.color).toBe('hobby')
+    expect((await undo(acts.archive)).error?.message).toMatch(/colour is in use/)
+
+    await call(k, 'POST', '/v1/buckets/art/archive')
+    const u = await undo(acts.archive)
+    expect(u.error, u.error?.message).toBeNull()
+    const { data: books } = await admin.from('buckets').select('archived_at, name').eq('id', ids.reading).single()
+    expect(books).toEqual({ archived_at: null, name: 'Books' })
+    expect((await blocksOf(ids.morning)).filter(b => b.status === 'planned')).toHaveLength(MWF.length - 1)
+  })
+
+  it("A's key can't touch B's buckets, goals or sub-goals (404) — and B's rows don't change", async () => {
+    const tries: [string, string, unknown][] = [
+      ['PATCH', `/v1/buckets/${B.bucket}`, { name: 'pwned' }],
+      ['POST', `/v1/buckets/${B.bucket}/archive`, undefined],
+      ['PATCH', `/v1/goals/${B.goal}`, { title: 'pwned' }],
+      ['POST', `/v1/goals/${B.goal}/drop`, undefined],
+      ['POST', '/v1/goals', { bucket: B.bucket, title: 'pwned' }],
+      ['PATCH', `/v1/sub-goals/${B.run}`, { title: 'pwned' }],
+      ['POST', `/v1/sub-goals/${B.run}/drop`, undefined],
+      ['POST', '/v1/sub-goals', { title: 'pwned', goal: B.goal }],
+      ['POST', '/v1/sub-goals', { title: 'pwned', bucket: B.bucket }],
+      ['PATCH', '/v1/buckets/b-fitness', { name: 'pwned' }],
+    ]
+    for (const [m, p, body] of tries) expect((await call(k, m, p, body)).status, `${m} ${p}`).toBe(404)
+    const { data: bk } = await admin.from('buckets').select('name, archived_at').eq('id', B.bucket).single()
+    expect(bk).toEqual({ name: 'b-Fitness', archived_at: null })
+    const { data: gl } = await admin.from('chief_goals').select('title, status').eq('id', B.goal).single()
+    expect(gl).toMatchObject({ title: 'b cut to 180', status: 'active' })
+    const { data: sg } = await admin.from('sub_goals').select('title, status').eq('id', B.run).single()
+    expect(sg).toMatchObject({ title: 'b run', status: 'active' })
+  })
+
+  it('undoing the creation is refused once the bucket was renamed since — and works on an untouched one', async () => {
+    expect((await undo(acts.createBucket)).error?.message).toMatch(/Changed since/)    // Reading → Books
+    await call(k, 'POST', '/v1/buckets/glow%20up/archive')                               // all 5 are in use again
+    const fresh = await call(k, 'POST', '/v1/buckets', { name: 'Temp' })
+    expect(fresh.status, JSON.stringify(fresh.body)).toBe(201)
+    expect((await undo(fresh.body.action_id)).error).toBeNull()
+    const { data } = await admin.from('buckets').select('archived_at').eq('id', fresh.body.data.bucket.id).single()
+    expect(data!.archived_at).not.toBeNull()
   })
 })

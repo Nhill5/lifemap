@@ -61,6 +61,25 @@ function write(method: "post" | "patch", operationId: string, summary: string, d
 
 const obj = (properties: Obj, required: string[] = []) => ({ type: "object", additionalProperties: false, properties, required })
 
+const DAY = { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }
+const SUB_PROPS: Obj = {
+  title: { type: "string", minLength: 1, maxLength: 80 },
+  type: { type: "string", enum: ["schedule_it", "track_it"], default: "schedule_it" },
+  goal: { type: ["string", "null"], description: "Goal id or title it serves." },
+  bucket: { type: "string", description: "Bucket id or name (uses its chief goal) — give this or goal." },
+  days: {
+    description: "schedule_it: fixed weekdays — [\"mon\",\"wed\",\"fri\"], [1,3,5] (0 = Sunday), \"weekdays\", \"weekends\" or \"daily\". null = flexible.",
+    oneOf: [{ type: "array", items: { oneOf: [DAY, { type: "integer", minimum: 0, maximum: 6 }] }, minItems: 1, maxItems: 7 },
+      { type: "string", enum: ["daily", "weekdays", "weekends"] }, { type: "null" }],
+  },
+  cadence_per_week: { type: ["integer", "null"], minimum: 1, maximum: 21, description: "schedule_it without days: times per week (default 3)." },
+  time: { ...TIME, type: ["string", "null"], description: "schedule_it: start time; null = untimed." },
+  end_time: TIME,
+  duration_min: { type: "integer", minimum: 15, maximum: 720, description: "Instead of end_time; default 60." },
+  daily_target: { type: ["number", "null"], minimum: 0, description: "track_it only." },
+  target_unit: { type: ["string", "null"], maxLength: 16, description: "track_it only, e.g. cups." },
+}
+
 export const AGENT_GUIDE = [
   "LifeMap is a personal planner: buckets (life areas) hold goals; the day is a list of blocks (timed or untimed to-dos).",
   "",
@@ -70,7 +89,9 @@ export const AGENT_GUIDE = [
   "- Refer to things by name: `/v1/blocks/workout/complete` works. If several match you get 409 with `candidates` — ask the user which one, then retry with that candidate's `id`.",
   "- For \"what should I do now?\" call GET /v1/next.",
   "- Writes need a key created with \"Allow changes\" (otherwise 403). Every change is listed in the app under Settings → Assistant activity, where block and to-do changes can be undone.",
-  "- There is no delete. To remove something, drop it.",
+  "- There is no delete. To remove something, drop it (or archive a bucket).",
+  "- Buckets, goals and sub-goals shape the user's whole plan — say what you're about to create or change and get a yes first (e.g. \"I'll add a 6am Run on Mon, Wed and Fri to your fitness goal — OK?\").",
+  "- A recurring sub-goal fills the next 8 weeks of the calendar with blocks; editing it rebuilds them.",
 ].join("\n")
 
 export function openapi(serverUrl: string): Obj {
@@ -87,8 +108,6 @@ export function openapi(serverUrl: string): Obj {
         "The current block, the next block, and one suggestion with a one-sentence reason. Use this for \"what should I be doing?\"."),
       "/v1/week": read("getWeek", "The week at a glance",
         "Monday–Sunday blocks per day and each recurring sub-goal's weekly cadence (scheduled/done vs target).", [DATE_PARAM]),
-      "/v1/goals": read("getGoals", "Goals and progress",
-        "Buckets → active goals (chief first) with current value, target, deadline and pace → sub-goals with this week's progress."),
       "/v1/metrics": read("getMetrics", "How it's going",
         "Fitbit averages and trend, workouts and recent PRs, track-it hit rate, and 14-day consistency / life GPA.", [DAYS_PARAM]),
 
@@ -148,6 +167,63 @@ export function openapi(serverUrl: string): Obj {
           "Add a note to the day's journal. Adds to what's there; never overwrites.",
           { body: obj({ body: { type: "string", minLength: 1, maxLength: 5000 }, date: DATE, scope: { type: "string", enum: ["day", "week"], default: "day" } }, ["body"]), example: { body: "Felt focused after the morning walk." } }),
       },
+      "/v1/buckets": write("post", "addBucket", "Create a bucket",
+        "Create a life area. A life holds at most 5 buckets, each with its own colour slot; asking for a taken slot uses the first free one. Optionally give its first goal, which becomes the chief goal. 409 when all 5 exist.",
+        {
+          body: obj({
+            name: { type: "string", minLength: 1, maxLength: 60 },
+            slot: { type: "string", enum: ["school", "work", "fitness", "looks", "hobby"], description: "Colour slot; defaults to the first free one." },
+            goal: obj({
+            title: { type: "string", minLength: 1, maxLength: 120 },
+            target_value: { type: ["number", "null"] }, baseline_value: { type: ["number", "null"] },
+            target_unit: { type: ["string", "null"], maxLength: 16, description: "e.g. lb, books, %" },
+            deadline: { ...DATE, type: ["string", "null"] },
+          }, ["title"]),
+          }),
+          example: { name: "Reading", slot: "hobby", goal: { title: "Read 12 books", target_value: 12, baseline_value: 0, target_unit: "books", deadline: "2026-12-31" } },
+        }),
+      "/v1/buckets/{ref}": write("patch", "renameBucket", "Rename a bucket", "Rename a bucket.",
+        { byRef: true, body: obj({ name: { type: "string", minLength: 1, maxLength: 60 } }, ["name"]), example: { name: "Career" } }),
+      "/v1/buckets/{ref}/archive": write("post", "archiveBucket", "Archive a bucket",
+        "Retire a bucket: it leaves the app and its upcoming recurring blocks are cleared. Its history stays. Undo in the app brings it back.", { byRef: true }),
+
+      "/v1/goals": {
+        ...read("getGoals", "Goals and progress",
+          "Buckets → active goals (chief first) with current value, target, deadline and pace → sub-goals with this week's progress."),
+        ...write("post", "addGoal", "Add a goal",
+          "Add a goal to a bucket. The bucket's first goal becomes its chief goal; make_chief makes this one the chief instead. LifeMap suggests at most 3 goals per bucket.",
+          {
+            body: obj({ bucket: { type: "string", description: "Bucket id or name." }, ...({
+            title: { type: "string", minLength: 1, maxLength: 120 },
+            target_value: { type: ["number", "null"] }, baseline_value: { type: ["number", "null"] },
+            target_unit: { type: ["string", "null"], maxLength: 16, description: "e.g. lb, books, %" },
+            deadline: { ...DATE, type: ["string", "null"] },
+          }), make_chief: { type: "boolean" } }, ["bucket", "title"]),
+            example: { bucket: "Fitness", title: "Bench 225", target_value: 225, baseline_value: 185, target_unit: "lb", deadline: "2027-03-31" },
+          }),
+      },
+      "/v1/goals/{ref}": write("patch", "editGoal", "Edit a goal",
+        "Change a goal's title, target, baseline, unit or deadline, and/or make it its bucket's chief goal (make_chief: true).",
+        { byRef: true, body: obj({ ...({
+            title: { type: "string", minLength: 1, maxLength: 120 },
+            target_value: { type: ["number", "null"] }, baseline_value: { type: ["number", "null"] },
+            target_unit: { type: ["string", "null"], maxLength: 16, description: "e.g. lb, books, %" },
+            deadline: { ...DATE, type: ["string", "null"] },
+          }), make_chief: { type: "boolean", enum: [true] } }), example: { deadline: "2027-01-31" } }),
+      "/v1/goals/{ref}/drop": write("post", "dropGoal", "Drop a goal",
+        "Abandon a goal. Its sub-goals stay but are unlinked; if it was the chief, the next-oldest goal becomes chief.", { byRef: true }),
+
+      "/v1/sub-goals": write("post", "addSubGoal", "Add a sub-goal",
+        "Add a habit under a goal. schedule_it: fixed days (and optional time) put blocks on the calendar for the next 8 weeks; no days means a flexible cadence_per_week. track_it: a daily_target logged with /v1/track. Defaults to the bucket's chief goal when only bucket is given.",
+        {
+          body: obj(SUB_PROPS, ["title"]),
+          example: { title: "Run", goal: "Run a 5K", days: ["mon", "wed", "fri"], time: "06:00", duration_min: 45 },
+        }),
+      "/v1/sub-goals/{ref}": write("patch", "editSubGoal", "Edit a sub-goal",
+        "Change a sub-goal; its upcoming calendar blocks are rebuilt to match (done ones are kept). days: null makes it flexible; time: null makes it untimed.",
+        { byRef: true, body: obj(Object.fromEntries(Object.entries(SUB_PROPS).filter(([k]) => k !== "bucket"))), example: { time: "07:00" } }),
+      "/v1/sub-goals/{ref}/drop": write("post", "dropSubGoal", "Drop a sub-goal",
+        "Abandon a sub-goal and clear its upcoming calendar blocks (history stays).", { byRef: true }),
       "/v1/workouts": write("post", "logWorkout", "Log a workout",
         "Log a workout. Exercises are matched by name (a new name creates it). Link the day's gym block to mark it done. New personal records are reported in the summary.",
         {
@@ -215,4 +291,7 @@ export const DOCUMENTED_ROUTES: [string, string][] = [
   ["post", "/v1/blocks"], ["patch", "/v1/blocks/{ref}"], ["post", "/v1/blocks/{ref}/complete"], ["post", "/v1/blocks/{ref}/drop"],
   ["post", "/v1/tasks"], ["patch", "/v1/tasks/{ref}"], ["post", "/v1/tasks/{ref}/complete"], ["post", "/v1/tasks/{ref}/drop"],
   ["post", "/v1/track"], ["post", "/v1/goals/{ref}/progress"], ["post", "/v1/journal"], ["post", "/v1/workouts"],
+  ["post", "/v1/buckets"], ["patch", "/v1/buckets/{ref}"], ["post", "/v1/buckets/{ref}/archive"],
+  ["post", "/v1/goals"], ["patch", "/v1/goals/{ref}"], ["post", "/v1/goals/{ref}/drop"],
+  ["post", "/v1/sub-goals"], ["patch", "/v1/sub-goals/{ref}"], ["post", "/v1/sub-goals/{ref}/drop"],
 ]

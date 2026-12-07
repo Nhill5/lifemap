@@ -436,3 +436,84 @@ export function deriveRating(value: number, target: number | null): 'hit' | 'clo
   if (value >= target * CLOSE_RATIO) return 'close'
   return 'missed'
 }
+
+/* ------------------------------------------------------------------ */
+/*  Structure: recurrence + bucket slots                                */
+/* ------------------------------------------------------------------ */
+
+/** How far ahead a recurring sub-goal fills the calendar (src/lib/recurrence.ts). */
+export const RECUR_HORIZON_DAYS = 56
+
+/** The 5 accent slots — a bucket's colour is its identity (src/lib/accent.ts). */
+export const ACCENT_SLOTS = ['school', 'work', 'fitness', 'looks', 'hobby'] as const
+export type AccentSlot = typeof ACCENT_SLOTS[number]
+
+/** Name offered when a bucket claims a slot (DEFAULT_BUCKET_NAMES). */
+export const DEFAULT_BUCKET_NAMES: Record<AccentSlot, string> = {
+  school: 'School', work: 'Work', fitness: 'Physical Fitness', looks: 'Looks', hobby: 'Hobby',
+}
+
+/**
+ * Dates a recurring sub-goal lands on: from `from` through `from + horizon`
+ * (inclusive — 57 days by default), on the given weekdays (0=Sun…6=Sat).
+ * Port of materializeRecurrence's loop; the caller skips dates it already has.
+ */
+export function recurrenceDates(from: string, days: number[], horizon = RECUR_HORIZON_DAYS): string[] {
+  if (!days.length) return []
+  const out: string[] = []
+  for (let i = 0; i <= horizon; i++) {
+    const d = isoAdd(from, i)
+    if (days.includes(weekdayOf(d))) out.push(d)
+  }
+  return out
+}
+
+/** A recurrence's block times: 'HH:MM' start, end = start + duration, wrapping at midnight like useClock.addMinutes. */
+export function recurrenceTimes(time: string | null, durationMin: number | null): { start: string | null; end: string | null } {
+  if (!time) return { start: null, end: null }
+  const start = time.slice(0, 5)
+  const end = (toMin(start) + (durationMin ?? 60)) % 1440
+  return { start, end: `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}` }
+}
+
+const DAY_NAMES: Record<string, number> = {
+  sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6,
+}
+
+/**
+ * Weekdays from an assistant: [1,3,5], ["mon","wed","fri"], "weekdays",
+ * "weekends" or "daily". Returns sorted unique 0–6, or an error message.
+ */
+export function parseDays(input: unknown): number[] | string {
+  if (input === 'daily' || input === 'everyday' || input === 'every day') return [0, 1, 2, 3, 4, 5, 6]
+  if (input === 'weekdays') return [1, 2, 3, 4, 5]
+  if (input === 'weekends') return [0, 6]
+  if (!Array.isArray(input) || input.length === 0 || input.length > 7) {
+    return 'days must be a list of weekdays (e.g. ["mon","wed","fri"] or [1,3,5]), or "daily", "weekdays", "weekends"'
+  }
+  const out = new Set<number>()
+  for (const d of input) {
+    if (typeof d === 'number' && Number.isInteger(d) && d >= 0 && d <= 6) { out.add(d); continue }
+    if (typeof d === 'string' && d.trim().toLowerCase() in DAY_NAMES) { out.add(DAY_NAMES[d.trim().toLowerCase()]); continue }
+    return `"${String(d)}" isn't a weekday — use 0–6 (Sunday = 0) or names like "mon"`
+  }
+  return [...out].sort((a, b) => a - b)
+}
+
+/** The slot a new bucket gets: the one asked for if free, else the first free one (useBucketAdmin.createBucket). */
+export function pickSlot(requested: string | null | undefined, used: string[]): AccentSlot | null {
+  const free = ACCENT_SLOTS.filter(s => !used.includes(s))
+  if (requested && (free as readonly string[]).includes(requested)) return requested as AccentSlot
+  return free[0] ?? null
+}
+
+/** Human list of weekdays: "Mon, Wed and Fri" / "every day" / "weekdays". */
+export function daysLabel(days: number[]): string {
+  const key = days.join(',')
+  if (key === '0,1,2,3,4,5,6') return 'every day'
+  if (key === '1,2,3,4,5') return 'weekdays'
+  if (key === '0,6') return 'weekends'
+  const names = days.map(d => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d])
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
+}

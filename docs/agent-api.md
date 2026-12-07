@@ -122,10 +122,43 @@ curl -s "${h[@]}" -X POST "$BASE/v1/workouts" -H 'Content-Type: application/json
 
 There is no DELETE. To remove something, drop it. There are no bulk endpoints, and a workout is capped at 20 exercises × 20 sets.
 
+## Buckets, goals and sub-goals (needs an "Allow changes" key)
+
+These shape your whole plan, so the spec tells assistants to **say what they're about to do and get a yes first**.
+
+| Endpoint | Body | Does |
+|---|---|---|
+| `POST /v1/buckets` | `name?`, `slot?` (`school`/`work`/`fitness`/`looks`/`hobby`), `goal?: {title, target_value?, baseline_value?, target_unit?, deadline?}` | Creates a life area, with its chief goal if `goal` is given. There's a limit of 5 buckets, one per colour slot; a taken slot falls back to the first free one; a sixth bucket is a **409**. |
+| `PATCH /v1/buckets/{ref}` | `name` | Renames it |
+| `POST /v1/buckets/{ref}/archive` | — | Retires it and clears its upcoming recurring blocks; past ones stay |
+| `POST /v1/goals` | `bucket`, `title`, `target_value?`, `baseline_value?`, `target_unit?`, `deadline?`, `make_chief?` | Adds a goal. A bucket's first goal becomes its chief. The suggested limit is 3 per bucket. |
+| `PATCH /v1/goals/{ref}` | any goal field, `make_chief: true` | Edits a goal, or makes it the chief |
+| `POST /v1/goals/{ref}/drop` | — | Abandons it; its sub-goals are unlinked; if it was the chief, the next-oldest goal becomes chief |
+| `POST /v1/sub-goals` | `title`, `goal` or `bucket`, `type?` (`schedule_it` default / `track_it`), `days?`, `time?`, `end_time?` or `duration_min?`, `cadence_per_week?`, `daily_target?`, `target_unit?` | Adds a habit. With `days`, the next **8 weeks** of blocks go on your calendar right away. |
+| `PATCH /v1/sub-goals/{ref}` | the same fields | Edits it; upcoming blocks are rebuilt to match, done ones are kept |
+| `POST /v1/sub-goals/{ref}/drop` | — | Abandons it and clears its upcoming blocks |
+
+`days` accepts `["mon","wed","fri"]`, `[1,3,5]` (Sunday = 0), `"weekdays"`, `"weekends"` or `"daily"`.
+
+```bash
+curl -s "${h[@]}" -X POST "$BASE/v1/buckets" -H 'Content-Type: application/json' \
+  -d '{"name":"Reading","goal":{"title":"Read 12 books","target_value":12,"baseline_value":0,"target_unit":"books","deadline":"2026-12-31"}}' | jq -r .summary
+# → Created the Reading bucket with the goal "Read 12 books". Room for 1 more bucket.
+
+curl -s "${h[@]}" -X POST "$BASE/v1/sub-goals" -H 'Content-Type: application/json' \
+  -d '{"title":"Morning read","goal":"read 12 books","days":["mon","wed","fri"],"time":"06:00","duration_min":30}' | jq -r .summary
+# → Added "Morning read" (Mon, Wed and Fri at 6am) to "Read 12 books". Put 25 blocks on your calendar for the next 8 weeks.
+```
+
+Try asking Muse:
+- "Start a Reading bucket with a goal to finish 12 books by December."
+- "Add a run on Monday, Wednesday and Friday at 6am to my fitness goal."
+- "Move my morning read to 7."
+
 ## Seeing and undoing what an assistant did
 
 **Settings → Assistant activity** lists the last 50 changes, with which key made each one.
-- **Block and to-do changes have an Undo button.** It restores the previous state, or drops something the assistant created.
+- **Block, to-do, bucket, goal and sub-goal changes have an Undo button.** It restores the previous state, or drops, archives or abandons something the assistant created. Recurring blocks a change cleared come back too.
 - **If you've changed that item in the app since, Undo refuses** rather than overwriting your edit.
 - **Tracker logs, goal progress, journal notes and workouts can't be undone here.** They're still listed, so you can fix them in the app.
 

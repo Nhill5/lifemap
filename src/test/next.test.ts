@@ -282,3 +282,50 @@ describe('openapi spec', () => {
     }
   })
 })
+
+describe('structure helpers', () => {
+  it('recurrenceDates: matching weekdays across 57 days inclusive', async () => {
+    const { recurrenceDates } = await import('../../supabase/functions/agent-api/next.ts')
+    // 2026-12-07 is a Monday.
+    const mwf = recurrenceDates('2026-12-07', [1, 3, 5])
+    expect(mwf.slice(0, 4)).toEqual(['2026-12-07', '2026-12-09', '2026-12-11', '2026-12-14'])
+    expect(mwf.at(-1)).toBe('2027-02-01')            // day 56 is a Monday — inclusive
+    expect(mwf).toHaveLength(25)                      // 8 weeks × 3 + the final Monday
+    expect(recurrenceDates('2026-12-07', [0, 1, 2, 3, 4, 5, 6])).toHaveLength(57)
+    expect(recurrenceDates('2026-12-07', [])).toEqual([])
+  })
+
+  it('recurrenceTimes: start + duration, default an hour, wraps past midnight like the app', async () => {
+    const { recurrenceTimes } = await import('../../supabase/functions/agent-api/next.ts')
+    expect(recurrenceTimes('06:00:00', 45)).toEqual({ start: '06:00', end: '06:45' })
+    expect(recurrenceTimes('18:30', null)).toEqual({ start: '18:30', end: '19:30' })
+    expect(recurrenceTimes('23:30', 60)).toEqual({ start: '23:30', end: '00:30' })
+    expect(recurrenceTimes(null, 60)).toEqual({ start: null, end: null })
+  })
+
+  it('parseDays: numbers, names, shorthands; junk is a message', async () => {
+    const { parseDays } = await import('../../supabase/functions/agent-api/next.ts')
+    expect(parseDays([5, 1, 3, 3])).toEqual([1, 3, 5])
+    expect(parseDays(['Mon', 'wednesday', 'FRI'])).toEqual([1, 3, 5])
+    expect(parseDays('weekdays')).toEqual([1, 2, 3, 4, 5])
+    expect(parseDays('daily')).toEqual([0, 1, 2, 3, 4, 5, 6])
+    expect(parseDays(['funday'])).toMatch(/isn't a weekday/)
+    expect(parseDays([7])).toMatch(/isn't a weekday/)
+    expect(parseDays([])).toMatch(/must be a list/)
+  })
+
+  it('pickSlot: requested if free, else first free, else none', async () => {
+    const { pickSlot } = await import('../../supabase/functions/agent-api/next.ts')
+    expect(pickSlot('hobby', ['school'])).toBe('hobby')
+    expect(pickSlot('school', ['school'])).toBe('work')
+    expect(pickSlot(undefined, [])).toBe('school')
+    expect(pickSlot('looks', ['school', 'work', 'fitness', 'looks', 'hobby'])).toBeNull()
+  })
+
+  it('daysLabel reads naturally', async () => {
+    const { daysLabel } = await import('../../supabase/functions/agent-api/next.ts')
+    expect(daysLabel([1, 3, 5])).toBe('Mon, Wed and Fri')
+    expect(daysLabel([1, 2, 3, 4, 5])).toBe('weekdays')
+    expect(daysLabel([6])).toBe('Sat')
+  })
+})
