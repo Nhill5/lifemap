@@ -21,7 +21,7 @@
 // Writes: inserts go through insertOwn() (user_id forced to the caller),
 // updates through updateOwn() (`.eq(user_id, uid)` on every one), and every
 // id a request names is first resolved through own() — another user's id is
-// simply "not found". The few direct svc.from() calls are the key lookup,
+// simply "not found". The few direct svc calls are the key lookup (agent_api_authenticate),
 // the activity log, child rows of a workout this request just created, the
 // exercise library (pinned to the caller or the shared library), and the
 // PR history (inner-joined to the caller's workouts).
@@ -43,7 +43,6 @@ const svc = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: f
 
 const KEY_RE = /^lm_live_[A-Za-z0-9_-]{43}$/
 const RATE_PER_MIN = 60
-const LAST_USED_EVERY_MS = 60_000
 
 type Json = Record<string, unknown>
 
@@ -60,42 +59,27 @@ const bad = (msg: string): never => { throw new HttpError(400, msg) }
 /*  Auth & rate limit                                                   */
 /* ------------------------------------------------------------------ */
 
-interface Caller { keyId: string; uid: string; scopes: string[] }
+interface Caller { keyId: string; uid: string; scopes: string[]; retryAfter: number }
 
 async function sha256Hex(s: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("")
 }
 
+/**
+ * One atomic DB call (agent_api_authenticate, 20261207 migration): resolve an
+ * unrevoked key by hash, stamp last_used_at, and count the request against a
+ * 60-second window kept on the key row. The window lives in Postgres, not in
+ * this isolate, so a burst spread across isolates is still limited.
+ */
 async function authenticate(req: Request): Promise<Caller | null> {
   const key = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim()
   if (!KEY_RE.test(key)) return null
-  const hash = await sha256Hex(key)
-  const { data } = await svc
-    .from("api_keys")
-    .select("id, user_id, scopes, last_used_at")
-    .eq("key_hash", hash)
-    .is("revoked_at", null)
-    .maybeSingle()
-  if (!data) return null
-  if (!data.last_used_at || Date.now() - Date.parse(data.last_used_at) > LAST_USED_EVERY_MS) {
-    await svc.from("api_keys").update({ last_used_at: new Date().toISOString() }).eq("id", data.id)
-  }
-  return { keyId: data.id, uid: data.user_id, scopes: data.scopes ?? [] }
-}
-
-// Best-effort: per isolate, so a burst spread across isolates can exceed it.
-const hits = new Map<string, number[]>()
-function rateLimited(keyId: string): number | null {
-  const now = Date.now()
-  const recent = (hits.get(keyId) ?? []).filter(t => now - t < 60_000)
-  if (recent.length >= RATE_PER_MIN) {
-    hits.set(keyId, recent)
-    return Math.ceil((60_000 - (now - recent[0])) / 1000)
-  }
-  recent.push(now)
-  hits.set(keyId, recent)
-  return null
+  const { data, error } = await svc.rpc("agent_api_authenticate", { p_hash: await sha256Hex(key), p_limit: RATE_PER_MIN })
+  if (error) { console.error("agent-api auth", error.message); return null }
+  const row = (data as { key_id: string; user_id: string; scopes: string[] | null; retry_after: number }[] | null)?.[0]
+  if (!row) return null
+  return { keyId: row.key_id, uid: row.user_id, scopes: row.scopes ?? [], retryAfter: row.retry_after }
 }
 
 /* ------------------------------------------------------------------ */
@@ -1199,8 +1183,10 @@ Deno.serve(async (req: Request) => {
       : "This key can't read.")
   }
 
-  const retry = rateLimited(caller.keyId)
-  if (retry) return json({ error: "rate limited", summary: "Too many requests — try again in a minute." }, 429, { "Retry-After": String(retry) })
+  if (caller.retryAfter > 0) {
+    return json({ error: "rate limited", summary: `Too many requests — try again in ${plural(caller.retryAfter, "second")}.` },
+      429, { "Retry-After": String(caller.retryAfter) })
+  }
 
   try {
     const body = hit.r.write ? await readBody(req) : {}

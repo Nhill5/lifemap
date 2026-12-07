@@ -76,6 +76,8 @@ export type Database = {
           name: string
           prefix: string
           revoked_at: string | null
+          rl_count: number
+          rl_window_start: string | null
           scopes: string[]
           user_id: string
         }
@@ -87,6 +89,8 @@ export type Database = {
           name: string
           prefix: string
           revoked_at?: string | null
+          rl_count?: number
+          rl_window_start?: string | null
           scopes?: string[]
           user_id: string
         }
@@ -98,6 +102,8 @@ export type Database = {
           name?: string
           prefix?: string
           revoked_at?: string | null
+          rl_count?: number
+          rl_window_start?: string | null
           scopes?: string[]
           user_id?: string
         }
@@ -939,6 +945,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      agent_api_authenticate: {
+        Args: { p_hash: string; p_limit?: number }
+        Returns: {
+          key_id: string
+          retry_after: number
+          scopes: string[]
+          user_id: string
+        }[]
+      }
       complete_onboarding: {
         Args: { p_buckets: Json }
         Returns: undefined

@@ -17,7 +17,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { createHash, randomBytes } from 'crypto'
 import { config } from 'dotenv'
 import { resolve } from 'path'
-import { isoAdd } from '../../supabase/functions/agent-api/next.ts'
+import { isoAdd, localParts } from '../../supabase/functions/agent-api/next.ts'
 
 config({ path: resolve(process.cwd(), '.env') })
 
@@ -302,6 +302,132 @@ describe("isolation — A's key against B's rows", () => {
     const g = await call(keyA, 'GET', '/v1/goals')
     expect(JSON.stringify(g.body)).not.toContain('b cut')
   })
+})
+
+// ─────────────────────────────────────────────────────────────
+// Read isolation sweep — B's data in every table the reads touch,
+// marked so any leak into A's responses is unmissable.
+// ─────────────────────────────────────────────────────────────
+describe("isolation — every read endpoint, A's key vs B's data", () => {
+  const MARK = `zz-b-only-${TS}`
+  // B lives at UTC+14, so B's "today" may differ from A's — a leaked
+  // profile would show up as the wrong timezone/date too.
+  const B_TZ = 'Pacific/Kiritimati'
+  const bToday = localParts(B_TZ).date
+  const bIds: string[] = []
+
+  beforeAll(async () => {
+    const ins = async (table: string, rows: Any | Any[], withUser = true) => {
+      const list = (Array.isArray(rows) ? rows : [rows]).map(r => (withUser ? { user_id: B.id, ...r } : r))
+      const { data, error } = await admin.from(table).insert(list).select('id')
+      if (error) throw new Error(`seed B ${table}: ${error.message}`)
+      for (const r of data ?? []) bIds.push(r.id)
+      return (data ?? []).map((r: Any) => r.id as string)
+    }
+    await admin.from('profiles').update({ timezone: B_TZ }).eq('id', B.id)
+
+    const [taskId] = await ins('tasks', { bucket_id: B.bucket, title: `${MARK} task`, status: 'todo', due_date: bToday, is_major: true })
+    await ins('blocks', [
+      { title: `${MARK} today`, date: bToday, start_time: '09:00', end_time: '10:00', source: 'external', status: 'planned' },
+      { title: `${MARK} todo`, date: bToday, source: 'task', task_id: taskId, status: 'planned' },
+      { title: `${MARK} yesterday`, date: isoAdd(bToday, -1), source: 'external', status: 'planned' },
+      { title: `${MARK} run`, date: isoAdd(bToday, -2), sub_goal_id: B.run, source: 'sub_goal', status: 'done' },
+    ])
+    await ins('day_plans', [{ date: bToday, committed_at: new Date().toISOString() }, { date: isoAdd(bToday, -2), committed_at: new Date().toISOString() }])
+    await ins('track_logs', { sub_goal_id: B.water, date: bToday, rating: 'hit', value: 9, source: 'manual' })
+    await ins('chief_goal_progress', { chief_goal_id: B.goal, date: bToday, value: 191 })
+    await ins('journal_entries', { date: bToday, scope: 'day', prompt: 'p', body: `${MARK} journal` })
+    await ins('fitbit_data', { date: bToday, metric: 'steps', value: 12345 })
+
+    const [exId] = await ins('exercises', { name: `${MARK} press` })
+    for (const [d, w] of [[isoAdd(bToday, -3), 100], [isoAdd(bToday, -1), 110]] as const) {
+      const [wo] = await ins('workouts', { date: d, name: `${MARK} session` })
+      const [we] = await ins('workout_exercises', { workout_id: wo, exercise_id: exId, sort_order: 0 }, false)
+      await ins('workout_sets', { workout_exercise_id: we, set_number: 1, reps: 5, weight: w, unit: 'lb' }, false)
+    }
+    bIds.push(B.id, B.bucket, B.goal, B.water, B.run, B.gym)
+  }, 60_000)
+
+  const reads = () => [
+    '/v1/me', '/v1/today', `/v1/today?date=${bToday}`, `/v1/today?date=${isoAdd(bToday, -1)}`, '/v1/next',
+    '/v1/week', `/v1/week?date=${bToday}`, '/v1/goals', '/v1/tasks?status=all',
+    `/v1/tasks?status=todo&due_before=${isoAdd(bToday, 30)}`, '/v1/metrics?days=90', '/v1/journal?days=90',
+  ]
+
+  it("positive control: B's own key sees the marked data", async () => {
+    const seen = async (p: string) => JSON.stringify((await call(keyB, 'GET', p)).body)
+    expect(await seen('/v1/today')).toContain(`${MARK} today`)
+    expect(await seen('/v1/today')).toContain(`${MARK} yesterday`)          // as leftover
+    expect(await seen('/v1/tasks?status=all')).toContain(`${MARK} task`)
+    expect(await seen('/v1/journal?days=90')).toContain(`${MARK} journal`)
+    expect(await seen(`/v1/week?date=${isoAdd(bToday, -2)}`)).toContain(`${MARK} run`)   // its own week
+    const m = (await call(keyB, 'GET', '/v1/metrics?days=90')).body.data
+    expect(m.workouts.count).toBe(2)
+    expect(m.prs).toEqual([expect.objectContaining({ exercise: `${MARK} press`, weight: 110, previous_best: 100 })])
+    expect(m.fitbit.steps.avg).toBe(12345)
+    expect(m.track_it.hit).toBe(1)
+    expect(m.consistency.overall_pct).toBe(100)
+    const g = (await call(keyB, 'GET', '/v1/goals')).body.data
+    expect(g.buckets[0].goals[0].current).toBe(191)
+    expect((await call(keyB, 'GET', '/v1/me')).body.timezone).toBe(B_TZ)
+  })
+
+  it("A's key: no read response contains B's marker, user id or row ids", async () => {
+    for (const p of reads()) {
+      const r = await call(keyA, 'GET', p)
+      expect(r.status, p).toBe(200)
+      const text = JSON.stringify(r.body)
+      expect(text, `${p} leaked the marker`).not.toContain(MARK)
+      for (const id of bIds) expect(text, `${p} leaked a B id`).not.toContain(id)
+    }
+  })
+
+  it("A's numbers aren't B's: profile, metrics and goals stay A's own", async () => {
+    expect((await call(keyA, 'GET', '/v1/me')).body.timezone).toBe('UTC')
+    const m = (await call(keyA, 'GET', '/v1/metrics?days=90')).body.data
+    expect(m.fitbit.steps.avg).toBeNull()
+    expect(m.prs.map((p: Any) => p.exercise)).not.toContain(`${MARK} press`)
+    const g = (await call(keyA, 'GET', '/v1/goals')).body.data
+    expect(g.buckets.map((b: Any) => b.id)).toEqual([A.bucket])
+  })
+})
+
+// ─────────────────────────────────────────────────────────────
+// Keys: last_used_at, revocation, junk credentials, rate limit
+// ─────────────────────────────────────────────────────────────
+describe('key lifecycle', () => {
+  it('a request stamps last_used_at', async () => {
+    await call(keyA, 'GET', '/v1/me')
+    const { data } = await admin.from('api_keys').select('last_used_at').eq('key_hash', sha(keyA)).single()
+    expect(data!.last_used_at).not.toBeNull()
+  })
+
+  it('a revoked key is refused at once (401)', async () => {
+    expect((await call(keyAro, 'GET', '/v1/me')).status).toBe(200)
+    await admin.from('api_keys').update({ revoked_at: new Date().toISOString() }).eq('key_hash', sha(keyAro))
+    const r = await call(keyAro, 'GET', '/v1/me')
+    expect(r.status).toBe(401)
+    expect(r.body.summary).toMatch(/isn't valid/)
+  })
+
+  it('junk credentials are 401: malformed, wrong prefix, a Supabase JWT, none', async () => {
+    for (const k of ['lm_live_short', 'sk_live_' + randomBytes(32).toString('base64url'), ANON]) {
+      expect((await call(k, 'GET', '/v1/me')).status).toBe(401)
+    }
+    const none = await fetch(`${API}/v1/me`)
+    expect(none.status).toBe(401)
+  })
+
+  it('rate limit: a burst past 60/min gets 429 with Retry-After', async () => {
+    const k = newKey()
+    const { error } = await admin.from('api_keys').insert({ user_id: A.id, name: 'A burst', prefix: k.slice(0, 16), key_hash: sha(k), scopes: ['read'] })
+    if (error) throw new Error(error.message)
+    const res = await Promise.all(Array.from({ length: 80 }, () => fetch(`${API}/v1/me`, { headers: { Authorization: `Bearer ${k}` } })))
+    const limited = res.filter(r => r.status === 429)
+    expect(limited.length, 'no 429 in a burst of 80').toBeGreaterThan(0)
+    expect(Number(limited[0].headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(res.every(r => r.status === 200 || r.status === 429)).toBe(true)
+  }, 60_000)
 })
 
 describe('activity log + undo', () => {
