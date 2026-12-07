@@ -39,6 +39,26 @@ There's no lint script. Tests live only in `src/test/**/*.test.ts` (node environ
   - `functions/`: Deno edge functions. `fitbit-auth` / `fitbit-sync` (OAuth; tokens are server-side only), `send-notification` (Web Push with a ~4/day budget and quiet hours; authenticated by the `x-notify-secret` header, not a JWT), and `notify-dispatch` (fired by the pg_cron job in `20260612_notify_cron.sql`).
   - `maintenance/`: hand-run admin SQL (account reset/delete). These are not migrations.
 
+## Agent API (`supabase/functions/agent-api/`)
+
+A REST API that lets assistants such as Muse read and change a user's LifeMap with a personal `lm_live_` key from Settings → Connected assistants. User-facing docs are in `docs/agent-api.md`; the public spec is served at `GET /v1/openapi.json`.
+
+- **Files:** `index.ts` (auth, routes, endpoints), `next.ts` (pure logic: now/next, name matching, validation, ports of `consistency`/`pace`), `openapi.ts` (the spec). `next.ts` and `openapi.ts` contain no Deno APIs, so vitest imports them directly.
+- **Tenant isolation is the main risk.** The function runs on the service-role client, which bypasses RLS:
+  - Reads go through `own()`, which pins `user_id`.
+  - Inserts go through `insertOwn()` and updates through `updateOwn()`.
+  - Any id a request names is resolved through `own()` first, so another user's id returns 404.
+  - Keep every new query on these helpers.
+- **Logic mirrors the app's hooks** (`useBlocks`, `useTrackIt`, `useWorkout`, …) so API changes look native in the app. When the app's behaviour changes, update the API's matching code.
+- **Every write** is recorded in `agent_actions` with before/after snapshots. `undo_agent_action()` restores block and task changes.
+- **Auth and rate limiting** happen together in `agent_api_authenticate()`, a DB function callable only by service_role.
+- **Adding a route:** add it to `ROUTES` in `index.ts` and to `openapi.ts` (paths + `DOCUMENTED_ROUTES`). `src/test/next.test.ts` fails if the two disagree.
+- **Deploying:**
+  - Functions: Supabase MCP `deploy_edge_function` with `verify_jwt: false`, sending all three files.
+  - Migrations: MCP `apply_migration`.
+  - Don't use `supabase db push`: the remote migration history doesn't match the local files. The CLI's account also gets 403s for function deploys and for reading secrets.
+- **Tests:** `npx vitest run src/test/next.test.ts` (unit + spec) and `npx vitest run src/test/agent-api.test.ts`. The latter runs end to end against the live function with throwaway users and needs `SUPABASE_SERVICE_ROLE_KEY`.
+
 ## Rules that are easy to violate
 
 - **Secrets never get a `VITE_` prefix.** Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are exposed to the client. The service-role key, Fitbit secrets, VAPID private key and notify secret live only in Edge Function env vars (the service-role key also appears in local `.env`, but only for tests).

@@ -26,6 +26,9 @@
 // exercise library (pinned to the caller or the shared library), and the
 // PR history (inner-joined to the caller's workouts).
 //
+// Public, no key: GET /v1/openapi.json (the spec agents read) and GET /v1
+// (a pointer to it). Both are static — no user data.
+//
 // Server-to-server: no CORS. Every response carries a plain-English `summary`
 // a voice assistant can read aloud, plus structured `data`, in the user's
 // local time (profiles.timezone).
@@ -36,6 +39,7 @@ import {
   fmt12, hhmm, isIsoDate, isoAdd, localParts, rankMatches, toMin, trimTime, UUID_RE, weekRange, weekdayOf,
   type BehindSubGoal, type Matchable, type NextBlock,
 } from "./next.ts"
+import { openapi } from "./openapi.ts"
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!
 const SERVICE_ROLE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
@@ -43,6 +47,7 @@ const svc = createClient(SUPABASE_URL, SERVICE_ROLE, { auth: { persistSession: f
 
 const KEY_RE = /^lm_live_[A-Za-z0-9_-]{43}$/
 const RATE_PER_MIN = 60
+const DOCS_URL = "https://github.com/Nhill5/lifemap/blob/main/docs/agent-api.md"
 
 type Json = Record<string, unknown>
 
@@ -1165,6 +1170,15 @@ Deno.serve(async (req: Request) => {
   // Path arrives as /agent-api/v1/… (or /functions/v1/agent-api/v1/… locally).
   const i = url.pathname.indexOf("/agent-api")
   const path = (i >= 0 ? url.pathname.slice(i + "/agent-api".length) : url.pathname).replace(/\/+$/, "") || "/"
+
+  // Public, static, before auth: the spec and a pointer to it.
+  if (req.method === "GET" && (path === "/v1/openapi.json" || path === "/v1")) {
+    const base = `${SUPABASE_URL}/functions/v1/agent-api`
+    const body = path === "/v1"
+      ? { name: "LifeMap Agent API", summary: "Read and update your LifeMap plan. Start with the OpenAPI spec.", openapi: `${base}/v1/openapi.json`, docs: DOCS_URL }
+      : openapi(base)
+    return json(body, 200, { "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" })
+  }
 
   const matches = ROUTES.map(r => ({ r, m: r.re.exec(path) })).filter(x => x.m)
   const hit = matches.find(x => x.r.method === req.method)

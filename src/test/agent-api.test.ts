@@ -395,6 +395,29 @@ describe("isolation — every read endpoint, A's key vs B's data", () => {
 // ─────────────────────────────────────────────────────────────
 // Keys: last_used_at, revocation, junk credentials, rate limit
 // ─────────────────────────────────────────────────────────────
+describe('public discovery routes', () => {
+  it('GET /v1/openapi.json needs no key and points at this function', async () => {
+    const r = await fetch(`${API}/v1/openapi.json`)
+    expect(r.status).toBe(200)
+    expect(r.headers.get('content-type')).toContain('application/json')
+    const spec = await r.json() as Any
+    expect(spec.openapi).toBe('3.1.0')
+    expect(spec.servers[0].url).toBe(API)
+    expect(Object.keys(spec.paths)).toContain('/v1/next')
+  })
+
+  it('GET /v1 needs no key and links the spec', async () => {
+    const r = await fetch(`${API}/v1`)
+    expect(r.status).toBe(200)
+    expect((await r.json() as Any).openapi).toBe(`${API}/v1/openapi.json`)
+  })
+
+  it('nothing else became public: /v1/me without a key is still 401', async () => {
+    expect((await fetch(`${API}/v1/me`)).status).toBe(401)
+    expect((await fetch(`${API}/v1/openapi.json`, { method: 'POST' })).status).toBe(401)
+  })
+})
+
 describe('key lifecycle', () => {
   it('a request stamps last_used_at', async () => {
     await call(keyA, 'GET', '/v1/me')

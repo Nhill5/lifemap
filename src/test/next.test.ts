@@ -236,3 +236,49 @@ describe('body validation', () => {
     expect(deriveRating(5, null)).toBeNull()
   })
 })
+
+describe('openapi spec', () => {
+  // Imported lazily so the pure-logic tests above don't depend on it.
+  const load = async () => import('../../supabase/functions/agent-api/openapi.ts')
+  const METHODS = ['get', 'post', 'patch', 'put', 'delete']
+
+  it('is OpenAPI 3.1 with bearer auth and one unique operationId per operation', async () => {
+    const { openapi } = await load()
+    const spec = JSON.parse(JSON.stringify(openapi('https://example.test/functions/v1/agent-api')))
+    expect(spec.openapi).toBe('3.1.0')
+    expect(spec.servers[0].url).toBe('https://example.test/functions/v1/agent-api')
+    expect(spec.components.securitySchemes.bearerAuth).toMatchObject({ type: 'http', scheme: 'bearer' })
+    const ops = Object.values(spec.paths).flatMap((p: any) => METHODS.filter(m => p[m]).map(m => p[m]))
+    const ids = ops.map((o: any) => o.operationId)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.every((id: string) => /^[a-z][A-Za-z]+$/.test(id))).toBe(true)
+  })
+
+  it('documents exactly the routes the function serves', async () => {
+    const { openapi, DOCUMENTED_ROUTES } = await load()
+    const spec = openapi('https://x')
+    const inSpec = Object.entries(spec.paths as Record<string, any>)
+      .flatMap(([p, ops]) => METHODS.filter(m => ops[m]).map(m => `${m} ${p}`)).sort()
+    expect(inSpec).toEqual(DOCUMENTED_ROUTES.map(([m, p]) => `${m} ${p}`).sort())
+
+    // …and the router in index.ts, read as text (it's Deno code vitest can't import).
+    const { readFileSync } = await import('fs')
+    const src = readFileSync(new URL('../../supabase/functions/agent-api/index.ts', import.meta.url), 'utf8')
+    const served = [...src.matchAll(/R\("(GET|POST|PATCH)", "([^"]+)"/g)]
+      .map(m => `${m[1].toLowerCase()} ${m[2].replace(':ref', '{ref}')}`).sort()
+    expect(served.length).toBeGreaterThan(15)
+    expect(served).toEqual(inSpec)
+  })
+
+  it('every write documents 400/401/403/404; by-name writes document 409', async () => {
+    const { openapi } = await load()
+    const spec = openapi('https://x') as any
+    for (const [p, ops] of Object.entries(spec.paths) as [string, any][]) {
+      for (const m of ['post', 'patch']) {
+        if (!ops[m]) continue
+        for (const code of ['400', '401', '403', '404']) expect(ops[m].responses[code], `${m} ${p} ${code}`).toBeTruthy()
+        expect(Boolean(ops[m].responses['409']), `${m} ${p} 409`).toBe(p.includes('{ref}'))
+      }
+    }
+  })
+})
