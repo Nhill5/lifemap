@@ -8,7 +8,9 @@
     "build": "vite build",
     "typecheck": "tsc -b",
     "preview": "vite preview",
-    "test:bola": "vitest run src/test/bola.test.ts"
+    "test:bola": "vitest run src/test/bola.test.ts",
+    "test:unit": "vitest run src/test/next.test.ts src/test/timeline.test.ts",
+    "test:live": "vitest run src/test/bola.test.ts src/test/agent-api.test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.107.0",

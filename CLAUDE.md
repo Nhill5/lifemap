@@ -18,6 +18,8 @@ npm run preview      # serve dist/
 
 npx vitest run src/test/timeline.test.ts   # pure unit tests (no network)
 npm run test:bola                          # RLS/BOLA security gate (see below)
+npm run test:unit                          # pure unit tests (what CI requires)
+npm run test:live                          # BOLA + agent API e2e against the live project
 npx vitest run src/test/timeline.test.ts -t "packOverlaps"   # single test by name (always pass a file — see below)
 ```
 
@@ -58,6 +60,14 @@ A REST API that lets assistants such as Muse read and change a user's LifeMap wi
   - Migrations: MCP `apply_migration`.
   - Don't use `supabase db push`: the remote migration history doesn't match the local files. The CLI's account also gets 403s for function deploys and for reading secrets.
 - **Tests:** `npx vitest run src/test/next.test.ts` (unit + spec) and `npx vitest run src/test/agent-api.test.ts`. The latter runs end to end against the live function with throwaway users and needs `SUPABASE_SERVICE_ROLE_KEY`.
+
+## Workflow — `main` is protected
+
+- `main` is production (Vercel deploys it to lifemap-silk.vercel.app). It only accepts changes through a **pull request whose `checks` job passes**: typecheck, build and `test:unit` (`.github/workflows/ci.yml`). This applies to admins too. Never push to `main` and never force-push.
+- Every change: branch (`feat/…`, `fix/…`) → push → `gh pr create` → wait for green `checks` → merge. Vercel builds a preview for every branch.
+- `live-tests` (BOLA + agent API e2e) run on `main` after merge, and only once the `SUPABASE_SERVICE_ROLE_KEY` repo secret is set.
+- CI doesn't deploy Supabase. After merging a migration or an `agent-api` change, apply/deploy it via MCP (see Agent API above).
+- Releases are tagged `vX.Y.Z` on `main` (`v1.0.0` is the agent-API release).
 
 ## Rules that are easy to violate
 

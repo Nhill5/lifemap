@@ -17,6 +17,7 @@ A dark-mode-first productivity PWA that turns life goals into a daily plan, then
 - **Fitbit sync** through Supabase Edge Functions (tokens stay server-side)
 - **Web push notifications** (PWA) dispatched by a scheduled Edge Function
 - **Consistency score** computed on the fly, with a tone that never punishes
+- **Agent API:** let an assistant like Meta's Muse read your day and, with permission, make changes. Personal revocable keys, an activity log with Undo, and an OpenAPI spec. See [docs/agent-api.md](docs/agent-api.md)
 
 ## Security design
 
@@ -24,6 +25,7 @@ A dark-mode-first productivity PWA that turns life goals into a daily plan, then
 - A **BOLA test** (`npm run test:bola`) signs in as one user and tries to read every table's data for a second user directly through the API. It also asserts that even the owner can't read Fitbit tokens
 - Secrets are never `VITE_`-prefixed. Fitbit tokens, the service role key and LLM keys live only in Edge Function environment variables
 - PKCE auth flow for the SPA
+- The agent API runs on the service role, so every query is pinned to the caller in code. An end-to-end test (`src/test/agent-api.test.ts`) proves one user's key can't read or change another's data, and that the rate limit holds
 
 ## Tech
 
@@ -39,7 +41,13 @@ cp .env.example .env   # add your own Supabase URL and anon key
 npm run dev
 ```
 
-Apply the SQL in `supabase/migrations/` to your own Supabase project first. `npm run typecheck` runs the TypeScript build. `npm run test:bola` needs `SUPABASE_SERVICE_ROLE_KEY` in your local `.env` (never commit it).
+Apply the SQL in `supabase/migrations/` to your own Supabase project first.
+
+- `npm run typecheck`: the TypeScript build
+- `npm run test:unit`: pure unit tests, no secrets needed
+- `npm run test:live`: the security (BOLA) and agent API tests against a real project; needs `SUPABASE_SERVICE_ROLE_KEY` in your local `.env` (never commit it)
+
+Every pull request runs typecheck, build and the unit tests in CI, and `main` only accepts changes through a pull request that passes them.
 
 ## Project layout
 
@@ -47,8 +55,9 @@ Apply the SQL in `supabase/migrations/` to your own Supabase project first. `npm
 src/pages/        Now, Day, Week, Workout, Weekly/Evening Mirror, Onboarding
 src/hooks/        data hooks over Supabase
 src/lib/          scoring, recurrence, pace and notification helpers
-src/test/         BOLA (cross-user access) test
-supabase/         migrations (schema + RLS) and Edge Functions (Fitbit, push)
+src/test/         unit tests, BOLA (cross-user access) test, agent API end-to-end test
+supabase/         migrations (schema + RLS) and Edge Functions (Fitbit, push, agent-api)
+docs/             agent API guide
 Productivity/     original design prototype and screenshots
 ```
 
