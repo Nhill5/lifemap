@@ -1,32 +1,25 @@
-import { useState, useRef, useEffect, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { useState, useRef, useEffect, type CSSProperties } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui/Button'
 import { Eyebrow } from '@/components/ui/Eyebrow'
+import { Sheet } from '@/components/ui/Sheet'
+import { DayTimeline } from '@/components/day/DayTimeline'
 import { useBuckets } from '@/hooks/useBuckets'
 import { useBlocks, type RichBlock, type EditBlockParams } from '@/hooks/useBlocks'
 import { useDayPlan } from '@/hooks/useDayPlan'
 import { useProposals } from '@/hooks/useProposals'
 import { useToday, isoOffset, formatDateLabel } from '@/hooks/useToday'
-import { useClock, timeToMinutes, formatTimeRange, addMinutes } from '@/hooks/useClock'
+import { useClock, timeToMinutes, minutesToTime, formatTime, formatTimeRange, addMinutes } from '@/hooks/useClock'
 import { accent } from '@/lib/accent'
 import { WEEKDAYS_MON_FIRST, RECUR_DAILY, RECUR_WEEKDAYS } from '@/lib/week'
 import { materializeRecurrence } from '@/lib/recurrence'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import type { Bucket } from '@/types'
+import type { Bucket, BlockStatus } from '@/types'
 
 function sameSet(a: number[], b: number[]) {
   return a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i])
-}
-
-const HOUR_START = 6
-const HOUR_END   = 23
-
-function formatHour(h: number): string {
-  if (h === 12) return '12 PM'
-  if (h === 0)  return '12 AM'
-  return h > 12 ? `${h - 12} PM` : `${h} AM`
 }
 
 const inputStyle: CSSProperties = {
@@ -99,14 +92,18 @@ interface AddBlockFormProps {
   buckets: Bucket[]
   onSubmit: (p: AddSubmit) => Promise<void>
   onCancel: () => void
+  /** Prefilled when the user tapped a slot on the timeline; blank = untimed. */
+  initialStart?: string
+  initialEnd?: string
+  heading?: string
 }
 
-function AddBlockForm({ buckets, onSubmit, onCancel }: AddBlockFormProps) {
+function AddBlockForm({ buckets, onSubmit, onCancel, initialStart = '', initialEnd = '', heading = 'Add to today' }: AddBlockFormProps) {
   const [title, setTitle]       = useState('')
   const [bucketId, setBucketId] = useState<string>('')
   const [description, setDescription] = useState('')
-  const [startTime, setStartTime] = useState('')   // blank by default — never auto-stamped
-  const [endTime, setEndTime]     = useState('')
+  const [startTime, setStartTime] = useState(initialStart)
+  const [endTime, setEndTime]     = useState(initialEnd)
   const [isMajor, setIsMajor]     = useState(false)
   const [days, setDays]           = useState<number[]>([])  // repeat
   const [saving, setSaving]       = useState(false)
@@ -133,7 +130,7 @@ function AddBlockForm({ buckets, onSubmit, onCancel }: AddBlockFormProps) {
 
   return (
     <div style={{ background: 'var(--surface)', border: '1px solid var(--line-strong)', borderRadius: 'var(--r-md)', padding: '18px 18px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <Eyebrow style={{ marginBottom: 4 }}>Add to today</Eyebrow>
+      <Eyebrow style={{ marginBottom: 4 }}>{heading}</Eyebrow>
 
       <input ref={titleRef} value={title} onChange={e => setTitle(e.target.value)} placeholder="What is it?" maxLength={80} style={inputStyle} onKeyDown={e => e.key === 'Enter' && handleAdd()} />
 
@@ -281,53 +278,37 @@ export function DayPage() {
   const proposals = useProposals(dateParam)
   const buckets = useBuckets()
 
-  const [showAddForm, setShowAddForm] = useState(false)
-  const [editingId, setEditingId]     = useState<string | null>(null)
-  const [deletingId, setDeletingId]   = useState<string | null>(null)
-  const [committing, setCommitting]   = useState(false)
-  const [expandedId, setExpandedId]   = useState<string | null>(null)  // tap a card to reveal actions
-  const [draggingId, setDraggingId]   = useState<string | null>(null)  // block being dragged
-  const [dropHour, setDropHour]       = useState<number | null>(null)  // hour row under the pointer
-  const dragRef = useRef<{ block: RichBlock; pointerId: number } | null>(null)
+  const [committing, setCommitting] = useState(false)
 
-  // Which hour row (and minute) sits under a screen point. 56px = 60min, matching
-  // the NOW line; snaps to 15-min steps. Hit-tests the real element so variable
-  // row heights don't matter.
-  function locateDrop(x: number, y: number): { hour: number; min: number } | null {
-    const el = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest('[data-hour]') as HTMLElement | null
-    if (!el) return null
-    const hour = Number(el.getAttribute('data-hour'))
-    const top = el.getBoundingClientRect().top
-    const min = Math.max(0, Math.min(45, Math.round(((y - top) / 56) * 4) * 15))
-    return { hour, min }
-  }
+  /* The sheet is the one place actions live — a timeline block is too small to
+     hold them, and hiding them behind hover/expand is what made this opaque. */
+  type SheetState =
+    | { mode: 'view'; block: RichBlock }
+    | { mode: 'edit'; block: RichBlock }
+    | { mode: 'add'; start: string; end: string }
+    | null
+  const [sheet, setSheet] = useState<SheetState>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
-  // Pointer-based drag from the grip handle — the only path that works on touch
-  // (native HTML5 drag never fires on mobile). Pointer capture keeps move/up on
-  // the grip even as the finger leaves it.
-  function gripDown(e: ReactPointerEvent, block: RichBlock) {
-    if (e.button && e.button !== 0) return
-    e.stopPropagation()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    dragRef.current = { block, pointerId: e.pointerId }
-    setDraggingId(block.id)
-  }
-  function gripMove(e: ReactPointerEvent) {
-    if (!dragRef.current) return
-    e.preventDefault()
-    const loc = locateDrop(e.clientX, e.clientY)
-    setDropHour(loc ? loc.hour : null)
-  }
-  function gripUp(e: ReactPointerEvent) {
-    const d = dragRef.current
-    if (d) {
-      const loc = locateDrop(e.clientX, e.clientY)
-      if (loc) blocksHook.moveBlock(d.block, loc.hour * 60 + loc.min)
-    }
-    dragRef.current = null
-    setDraggingId(null)
-    setDropHour(null)
-  }
+  const closeSheet = () => { setSheet(null); setConfirmDelete(false) }
+
+  /* ?at=HH:MM — arriving from a tapped slot on the Week grid. Open the add form
+     on that time once, then drop the param so a refresh doesn't reopen it. */
+  const atParam = params.get('at')
+  useEffect(() => {
+    if (!atParam || !/^\d{2}:\d{2}$/.test(atParam)) return
+    setSheet({ mode: 'add', start: atParam, end: addMinutes(atParam, 60) })
+    setParams(dateParam === today ? {} : { date: dateParam }, { replace: true })
+  }, [atParam, dateParam, today, setParams])
+
+  // Keep the open sheet pointed at fresh data after a refetch (status changes,
+  // edits) so it never shows a stale copy of the block.
+  const sheetBlock = sheet && sheet.mode !== 'add'
+    ? blocksHook.blocks.find(b => b.id === sheet.block.id) ?? null
+    : null
+  useEffect(() => {
+    if (sheet && sheet.mode !== 'add' && !blocksHook.loading && !sheetBlock) closeSheet()
+  }, [sheet, sheetBlock, blocksHook.loading])
 
   function navigate_date(offset: number) {
     const newDate = isoOffset(dateParam, offset)
@@ -339,7 +320,9 @@ export function DayPage() {
   async function createRecurringSubGoal(p: AddSubmit) {
     if (!user || !p.bucketId) return
     const { data: cg } = await supabase
-      .from('chief_goals').select('id').eq('bucket_id', p.bucketId).eq('status', 'active').maybeSingle()
+      .from('chief_goals').select('id')
+      .eq('bucket_id', p.bucketId).eq('status', 'active').eq('is_primary', true)
+      .maybeSingle()
     const durationMin = p.timed ? Math.max(15, timeToMinutes(p.end) - timeToMinutes(p.start)) : null
     const { data: sg } = await supabase.from('sub_goals').insert({
       user_id: user.id,
@@ -376,7 +359,7 @@ export function DayPage() {
         isMajor: p.isMajor, description: p.description || null,
       })
     }
-    setShowAddForm(false)
+    closeSheet()
   }
 
   // A single commit brings in any pre-included fixed-day recurrences too (§25.5)
@@ -396,93 +379,37 @@ export function DayPage() {
   const untimedBlocks = blocksHook.blocks.filter(b => !b.start_time)
   const fixedDayCount = proposals.fixedDay.length
 
-  // Bound the timeline to the active part of the day (+1h padding) so it isn't a
-  // wall of empty hours on mobile. Always includes "now" today; min 5-hour window.
-  const visibleHours = (() => {
-    const starts = timedBlocks.map(b => Math.floor(timeToMinutes(b.start_time!) / 60))
-    const ends = timedBlocks.map(b => b.end_time
-      ? Math.ceil(timeToMinutes(b.end_time) / 60)
-      : Math.floor(timeToMinutes(b.start_time!) / 60) + 1)
-    let lo = starts.length ? Math.min(...starts) - 1 : 8
-    let hi = ends.length ? Math.max(...ends) : 18
-    if (isToday) {
-      const nh = Math.floor(nowMinutes / 60)
-      lo = Math.min(lo, nh)
-      hi = Math.max(hi, nh + 1)
-    }
-    lo = Math.max(HOUR_START, lo)
-    hi = Math.min(HOUR_END, Math.max(hi, lo + 4))
-    const out: number[] = []
-    for (let h = lo; h <= hi; h++) out.push(h)
-    return out
-  })()
+  /* Tapping an empty slot opens the add form already pointed at that time —
+     the gesture every other calendar has, and the one this view was missing. */
+  function openAddAt(startMin: number, endMin: number) {
+    setSheet({ mode: 'add', start: minutesToTime(startMin), end: minutesToTime(endMin) })
+  }
 
-  /* Renders a block as either the inline editor or a card (timed or untimed). */
-  function renderBlock(block: RichBlock, style: CSSProperties) {
-    if (editingId === block.id) {
-      return (
-        <InlineEditForm
-          key={block.id}
-          block={block}
-          buckets={buckets}
-          onSave={async (p) => { await blocksHook.editBlock(block, p); setEditingId(null) }}
-          onCancel={() => setEditingId(null)}
-          style={style}
-        />
-      )
-    }
+  const toggleDone = (block: RichBlock) =>
+    blocksHook.setStatus(block.id, block.status === 'done' ? 'planned' : 'done')
+
+  /* Untimed to-dos — a flat rail above the canvas, one tap to tick off. */
+  function AnytimeCard({ block }: { block: RichBlock }) {
     const c = block.bucket_color ? accent(block.bucket_color) : 'var(--text-faint)'
     const bucket = block.bucket_id ? bucketById[block.bucket_id] : null
-    const isCurrent = isToday && !!block.start_time && !!block.end_time &&
-      timeToMinutes(block.start_time) <= nowMinutes && nowMinutes < timeToMinutes(block.end_time)
-
-    const expanded = expandedId === block.id
-
     return (
       <div
-        key={block.id}
-        className={`tl-block ${block.status} ${isCurrent ? 'now' : ''} ${expanded ? 'expanded' : ''} ${draggingId === block.id ? 'dragging' : ''}`}
-        style={{ '--c': c, ...style } as CSSProperties}
-        onClick={() => setExpandedId(id => (id === block.id ? null : block.id))}
+        className={`anytime-card ${block.status}`}
+        style={{ '--c': c } as CSSProperties}
+        onClick={() => setSheet({ mode: 'view', block })}
+        role="button"
+        tabIndex={0}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSheet({ mode: 'view', block }) } }}
       >
         <button
-          className="tl-grip"
-          aria-label="Drag to reschedule"
-          title="Drag to reschedule"
-          onPointerDown={e => gripDown(e, block)}
-          onPointerMove={gripMove}
-          onPointerUp={gripUp}
-          onPointerCancel={gripUp}
-          onClick={e => e.stopPropagation()}
-        >⠿</button>
-        {bucket && <div className="bk">{bucket.name}</div>}
-        <div className="bt">{block.title}</div>
-        <div className="bs">{formatTimeRange(block.start_time, block.end_time)}</div>
-        {block.description && <div className="bn">{block.description}</div>}
-
-        {/* Actions stay hidden until hover (desktop) or tap-to-expand (touch) */}
-        <div className="tl-actions" onClick={e => e.stopPropagation()}>
-          {block.status === 'planned' && (
-            <div style={{ display: 'flex', gap: 5 }}>
-              <button onClick={() => blocksHook.setStatus(block.id, 'done')} className="blk-act">Done ✓</button>
-              <button onClick={() => blocksHook.setStatus(block.id, 'missed')} className="blk-act" style={{ color: 'var(--text-faint)' }}>Missed</button>
-            </div>
-          )}
-          {block.status === 'done' && (
-            <button onClick={() => blocksHook.setStatus(block.id, 'planned')} className="blk-act">Undo</button>
-          )}
-          <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-            <button onClick={() => { setEditingId(block.id); setDeletingId(null) }} className="blk-act">Edit</button>
-            {deletingId === block.id ? (
-              <>
-                <span style={{ fontSize: 11, color: 'var(--text-faint)', alignSelf: 'center' }}>Drop?</span>
-                <button onClick={async () => { setDeletingId(null); await blocksHook.dropBlock(block) }} className="blk-act" style={{ color: 'var(--warm)' }}>Yes</button>
-                <button onClick={() => setDeletingId(null)} className="blk-act">No</button>
-              </>
-            ) : (
-              <button onClick={() => { setDeletingId(block.id); setEditingId(null) }} className="blk-act" style={{ color: 'var(--text-faint)' }}>Delete</button>
-            )}
-          </div>
+          className={`tick ${block.status === 'done' ? 'on' : ''}`}
+          onClick={e => { e.stopPropagation(); toggleDone(block) }}
+          aria-pressed={block.status === 'done'}
+          aria-label={block.status === 'done' ? `Mark ${block.title} not done` : `Mark ${block.title} done`}
+        >✓</button>
+        <div style={{ minWidth: 0 }}>
+          {bucket && <div className="bk">{bucket.name}</div>}
+          <div className="bt">{block.title}</div>
         </div>
       </div>
     )
@@ -492,12 +419,14 @@ export function DayPage() {
     <AppShell>
       {/* Date navigation */}
       <div className="reveal" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28, '--d': '0s' } as CSSProperties}>
-        <button onClick={() => navigate_date(-1)} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: 22, cursor: 'pointer', padding: '4px 8px' }} aria-label="Previous day">‹</button>
+        <button onClick={() => navigate_date(-1)} style={dateNavBtn} aria-label="Previous day">‹</button>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontFamily: 'var(--font-voice)', fontSize: 20, fontWeight: 500 }}>{isToday ? 'Today' : formatDateLabel(dateParam)}</div>
-          {isToday && <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 2 }}>{formatDateLabel(today)}</div>}
+          {isToday
+            ? <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 2 }}>{formatDateLabel(today)}</div>
+            : <button onClick={() => setParams({})} style={{ ...linkBtn, fontSize: 12, marginTop: 2 }}>Jump to today</button>}
         </div>
-        <button onClick={() => navigate_date(1)} style={{ background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: 22, cursor: 'pointer', padding: '4px 8px' }} aria-label="Next day">›</button>
+        <button onClick={() => navigate_date(1)} style={dateNavBtn} aria-label="Next day">›</button>
       </div>
 
       {isLoading ? (
@@ -506,59 +435,39 @@ export function DayPage() {
         <>
           {/* Anytime today — untimed to-dos */}
           {untimedBlocks.length > 0 && (
-            <div className="reveal" style={{ marginBottom: 18, '--d': '0.04s' } as CSSProperties}>
+            <div className="reveal" style={{ marginBottom: 20, '--d': '0.04s' } as CSSProperties}>
               <Eyebrow style={{ marginBottom: 10, display: 'block' }}>Anytime today</Eyebrow>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {untimedBlocks.map(b => renderBlock(b, { position: 'relative', left: 0, right: 0, top: 0 }))}
+                {untimedBlocks.map(b => <AnytimeCard key={b.id} block={b} />)}
               </div>
             </div>
           )}
 
-          {/* Timeline — timed blocks */}
-          {timedBlocks.length > 0 && (
-            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 6, textAlign: 'right' }}>
-              Drag the <span style={{ fontSize: 13 }}>⠿</span> handle to reschedule
+          {/* The time canvas */}
+          <div className="reveal" style={{ '--d': '0.06s' } as CSSProperties}>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6, gap: 12 }}>
+              <Eyebrow>Schedule</Eyebrow>
+              <span style={{ fontSize: 11, color: 'var(--text-faint)', textAlign: 'right' }}>
+                Tap a gap to plan it · drag <span style={{ fontSize: 13 }}>⠿</span> to move · drag the edge to stretch
+              </span>
             </div>
-          )}
-          <div className="day-wrap reveal" style={{ '--d': '0.06s' } as CSSProperties}>
-            <div className="tl">
-              {visibleHours.map(hour => {
-                const hourBlocks = timedBlocks.filter(b => Math.floor(timeToMinutes(b.start_time!) / 60) === hour)
-                const showNowLine = isToday && Math.floor(nowMinutes / 60) === hour
-                return (
-                  <div key={hour} className="tl-row" style={{ minHeight: 56 }}>
-                    <div className="tl-hour">{formatHour(hour)}</div>
-                    <div
-                      className={`tl-track ${dropHour === hour ? 'drop-target' : ''}`}
-                      data-hour={hour}
-                    >
-                      {showNowLine && (
-                        <div className="now-line" style={{ top: `${((nowMinutes % 60) / 60) * 56}px`, position: 'absolute', left: 0, right: 0 }}>
-                          <div className="now-lbl">NOW</div>
-                        </div>
-                      )}
-                      {hourBlocks.map((block, i) => renderBlock(block, {
-                        position: 'relative', left: 0, right: 0, top: 0,
-                        margin: `${i === 0 ? 4 : 0}px 8px ${i < hourBlocks.length - 1 ? 6 : 4}px`,
-                      }))}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
+            <DayTimeline
+              blocks={timedBlocks}
+              bucketById={bucketById}
+              nowMin={isToday ? nowMinutes : null}
+              selectedId={sheet && sheet.mode !== 'add' ? sheet.block.id : null}
+              onSelect={block => setSheet({ mode: 'view', block })}
+              onMove={(block, startMin) => blocksHook.moveBlock(block, startMin)}
+              onResize={(block, endMin) => blocksHook.resizeBlock(block, endMin)}
+              onCreateAt={openAddAt}
+            />
           </div>
 
-          {/* Add */}
-          {showAddForm ? (
-            <div className="reveal" style={{ '--d': '0.1s', marginTop: 24 } as CSSProperties}>
-              <AddBlockForm buckets={buckets} onSubmit={handleAdd} onCancel={() => setShowAddForm(false)} />
-            </div>
-          ) : (
-            <button onClick={() => setShowAddForm(true)} style={{ width: '100%', marginTop: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, background: 'none', border: '1px dashed var(--line)', borderRadius: 'var(--r-md)', padding: '12px', color: 'var(--text-dim)', fontSize: 14, cursor: 'pointer', transition: 'border-color 0.15s, color 0.15s', fontFamily: 'inherit' }}>
-              <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
-              Add to today
-            </button>
-          )}
+          {/* Untimed add — timed items come from tapping the canvas */}
+          <button onClick={() => setSheet({ mode: 'add', start: '', end: '' })} style={addBtn}>
+            <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
+            Add an untimed to-do
+          </button>
 
           {/* Commit strip — also brings in pre-included recurrences */}
           {!dayPlan.isCommitted && (blocksHook.blocks.length > 0 || fixedDayCount > 0) && (
@@ -584,17 +493,52 @@ export function DayPage() {
           )}
 
           {/* Empty state */}
-          {!showAddForm && blocksHook.blocks.length === 0 && fixedDayCount === 0 && (
-            <div className="reveal" style={{ '--d': '0.1s', textAlign: 'center', marginTop: 60, color: 'var(--text-faint)', fontSize: 14 } as CSSProperties}>
+          {blocksHook.blocks.length === 0 && fixedDayCount === 0 && (
+            <div className="reveal" style={{ '--d': '0.1s', textAlign: 'center', marginTop: 24, color: 'var(--text-faint)', fontSize: 14 } as CSSProperties}>
               Nothing planned {isToday ? 'today' : 'for this day'}.
               <br />
-              <button onClick={() => setShowAddForm(true)} style={{ marginTop: 12, background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: 14, cursor: 'pointer', textDecoration: 'underline', fontFamily: 'inherit' }}>
-                Add your first thing →
-              </button>
+              <span style={{ fontSize: 13 }}>Tap any time above to put something there.</span>
             </div>
           )}
         </>
       )}
+
+      {/* ---- Sheet: the block's actions, and the add/edit forms ---- */}
+      <Sheet open={!!sheet} onClose={closeSheet} title="Block">
+        {sheet?.mode === 'add' && (
+          <AddBlockForm
+            buckets={buckets}
+            onSubmit={handleAdd}
+            onCancel={closeSheet}
+            initialStart={sheet.start}
+            initialEnd={sheet.end}
+            heading={sheet.start ? `Plan ${formatTime(sheet.start)}` : 'Add an untimed to-do'}
+          />
+        )}
+
+        {sheet?.mode === 'edit' && sheetBlock && (
+          <InlineEditForm
+            block={sheetBlock}
+            buckets={buckets}
+            onSave={async p => { await blocksHook.editBlock(sheetBlock, p); closeSheet() }}
+            onCancel={() => setSheet({ mode: 'view', block: sheetBlock })}
+          />
+        )}
+
+        {sheet?.mode === 'view' && sheetBlock && (
+          <BlockDetail
+            block={sheetBlock}
+            bucket={sheetBlock.bucket_id ? bucketById[sheetBlock.bucket_id] ?? null : null}
+            confirmDelete={confirmDelete}
+            onSetStatus={status => { blocksHook.setStatus(sheetBlock.id, status); closeSheet() }}
+            onEdit={() => setSheet({ mode: 'edit', block: sheetBlock })}
+            onCarry={async () => { await blocksHook.carryBlock(sheetBlock, isoOffset(dateParam, 1)); closeSheet() }}
+            onAskDelete={() => setConfirmDelete(true)}
+            onCancelDelete={() => setConfirmDelete(false)}
+            onDelete={async () => { await blocksHook.dropBlock(sheetBlock); closeSheet() }}
+          />
+        )}
+      </Sheet>
 
       {!isToday && (
         <div style={{ marginTop: 32, textAlign: 'center' }}>
@@ -605,3 +549,103 @@ export function DayPage() {
   )
 }
 
+/* ------------------------------------------------------------------ */
+/*  Block detail — what a timeline block is too small to show           */
+/* ------------------------------------------------------------------ */
+
+interface BlockDetailProps {
+  block: RichBlock
+  bucket: Bucket | null
+  confirmDelete: boolean
+  onSetStatus: (status: BlockStatus) => void
+  onEdit: () => void
+  onCarry: () => void
+  onAskDelete: () => void
+  onCancelDelete: () => void
+  onDelete: () => void
+}
+
+function BlockDetail({
+  block, bucket, confirmDelete,
+  onSetStatus, onEdit, onCarry, onAskDelete, onCancelDelete, onDelete,
+}: BlockDetailProps) {
+  const c = block.bucket_color ? accent(block.bucket_color) : 'var(--text-faint)'
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div>
+        {bucket && (
+          <div style={{ fontSize: 10, color: c, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 4 }}>
+            {bucket.name}
+          </div>
+        )}
+        <div style={{ fontFamily: 'var(--font-voice)', fontSize: 22, fontWeight: 500, lineHeight: 1.2 }}>
+          {block.title}
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--text-dim)', marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>
+          {formatTimeRange(block.start_time, block.end_time)}
+          {block.is_major && ' · Major'}
+          {block.status === 'done' && ' · Done'}
+          {block.status === 'missed' && ' · Missed'}
+        </div>
+        {block.rollover_count > 0 && (
+          <div style={{ fontSize: 12, color: 'var(--warm)', marginTop: 6 }}>
+            Carried {block.rollover_count} time{block.rollover_count === 1 ? '' : 's'}.
+          </div>
+        )}
+      </div>
+
+      {block.description && (
+        <div style={{ fontSize: 13.5, color: 'var(--text-dim)', lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+          {block.description}
+        </div>
+      )}
+
+      {/* Primary: how it went */}
+      {block.status === 'planned' ? (
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Button variant="primary" onClick={() => onSetStatus('done')} style={{ flex: 1 }}>Done ✓</Button>
+          <Button onClick={() => onSetStatus('missed')} style={{ flex: 1 }}>Missed</Button>
+        </div>
+      ) : (
+        <Button onClick={() => onSetStatus('planned')}>Undo — back to planned</Button>
+      )}
+
+      {/* Secondary */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: '1px solid var(--line)', paddingTop: 12 }}>
+        <button onClick={onEdit} className="blk-act">Edit</button>
+        <button onClick={onCarry} className="blk-act">Push to tomorrow →</button>
+        {confirmDelete ? (
+          <>
+            <span style={{ fontSize: 11.5, color: 'var(--text-faint)', alignSelf: 'center' }}>Drop it?</span>
+            <button onClick={onDelete} className="blk-act" style={{ color: 'var(--warm)', borderColor: 'var(--warm)' }}>Yes, drop</button>
+            <button onClick={onCancelDelete} className="blk-act">Keep</button>
+          </>
+        ) : (
+          <button onClick={onAskDelete} className="blk-act" style={{ color: 'var(--text-faint)' }}>Delete</button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Shared button styles                                                */
+/* ------------------------------------------------------------------ */
+
+const dateNavBtn: CSSProperties = {
+  background: 'none', border: 'none', color: 'var(--text-dim)',
+  fontSize: 22, cursor: 'pointer', padding: '4px 10px', minHeight: 44, fontFamily: 'inherit',
+}
+
+const linkBtn: CSSProperties = {
+  background: 'none', border: 'none', color: 'var(--text-dim)',
+  fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline', padding: 0,
+}
+
+const addBtn: CSSProperties = {
+  width: '100%', marginTop: 20, display: 'flex', alignItems: 'center', justifyContent: 'center',
+  gap: 8, background: 'none', border: '1px dashed var(--line)', borderRadius: 'var(--r-md)',
+  padding: '12px', color: 'var(--text-dim)', fontSize: 14, cursor: 'pointer',
+  transition: 'border-color 0.15s, color 0.15s', fontFamily: 'inherit', minHeight: 44,
+}

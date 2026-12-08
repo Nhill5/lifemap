@@ -10,3 +10,6 @@ dist-ssr
 .claude/settings.local.json
 
 .vercel
+
+# Supabase CLI local state (linked project ref, version cache)
+supabase/.temp

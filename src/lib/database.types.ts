@@ -14,6 +14,101 @@ export type Database = {
   }
   public: {
     Tables: {
+      agent_actions: {
+        Row: {
+          api_key_id: string | null
+          changes: Json
+          created_at: string
+          id: string
+          method: string
+          path: string
+          summary: string
+          target_id: string | null
+          target_table: string | null
+          undoable: boolean
+          undone_at: string | null
+          user_id: string
+        }
+        Insert: {
+          api_key_id?: string | null
+          changes?: Json
+          created_at?: string
+          id?: string
+          method: string
+          path: string
+          summary: string
+          target_id?: string | null
+          target_table?: string | null
+          undoable?: boolean
+          undone_at?: string | null
+          user_id: string
+        }
+        Update: {
+          api_key_id?: string | null
+          changes?: Json
+          created_at?: string
+          id?: string
+          method?: string
+          path?: string
+          summary?: string
+          target_id?: string | null
+          target_table?: string | null
+          undoable?: boolean
+          undone_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_actions_api_key_id_fkey"
+            columns: ["api_key_id"]
+            isOneToOne: false
+            referencedRelation: "api_keys"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      api_keys: {
+        Row: {
+          created_at: string
+          id: string
+          key_hash: string
+          last_used_at: string | null
+          name: string
+          prefix: string
+          revoked_at: string | null
+          rl_count: number
+          rl_window_start: string | null
+          scopes: string[]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          key_hash: string
+          last_used_at?: string | null
+          name: string
+          prefix: string
+          revoked_at?: string | null
+          rl_count?: number
+          rl_window_start?: string | null
+          scopes?: string[]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          key_hash?: string
+          last_used_at?: string | null
+          name?: string
+          prefix?: string
+          revoked_at?: string | null
+          rl_count?: number
+          rl_window_start?: string | null
+          scopes?: string[]
+          user_id?: string
+        }
+        Relationships: []
+      }
       blocks: {
         Row: {
           date: string
@@ -112,6 +207,7 @@ export type Database = {
           created_at: string
           deadline: string | null
           id: string
+          is_primary: boolean
           status: Database["public"]["Enums"]["goal_status"]
           target_unit: string | null
           target_value: number | null
@@ -125,6 +221,7 @@ export type Database = {
           created_at?: string
           deadline?: string | null
           id?: string
+          is_primary?: boolean
           status?: Database["public"]["Enums"]["goal_status"]
           target_unit?: string | null
           target_value?: number | null
@@ -138,6 +235,7 @@ export type Database = {
           created_at?: string
           deadline?: string | null
           id?: string
+          is_primary?: boolean
           status?: Database["public"]["Enums"]["goal_status"]
           target_unit?: string | null
           target_value?: number | null
@@ -847,8 +945,33 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      agent_api_authenticate: {
+        Args: { p_hash: string; p_limit?: number }
+        Returns: {
+          key_id: string
+          retry_after: number
+          scopes: string[]
+          user_id: string
+        }[]
+      }
       complete_onboarding: {
         Args: { p_buckets: Json }
+        Returns: undefined
+      }
+      create_api_key: {
+        Args: { p_name: string; p_scopes?: string[] }
+        Returns: string
+      }
+      revoke_api_key: {
+        Args: { p_id: string }
+        Returns: undefined
+      }
+      undo_agent_action: {
+        Args: { p_id: string }
+        Returns: string
+      }
+      set_primary_chief_goal: {
+        Args: { p_goal_id: string }
         Returns: undefined
       }
     }

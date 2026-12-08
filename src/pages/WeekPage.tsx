@@ -2,9 +2,10 @@ import { useState, useEffect, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { Eyebrow } from '@/components/ui/Eyebrow'
+import { WeekGrid } from '@/components/week/WeekGrid'
 import { useBuckets } from '@/hooks/useBuckets'
 import { useToday, isoOffset } from '@/hooks/useToday'
-import { formatTime } from '@/hooks/useClock'
+import { useClock, timeToMinutes, minutesToTime } from '@/hooks/useClock'
 import { accent } from '@/lib/accent'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -15,8 +16,6 @@ import type { AccentSlot } from '@/types'
 /* ------------------------------------------------------------------ */
 /*  Week helpers                                                        */
 /* ------------------------------------------------------------------ */
-
-const DAY_ABBR = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 function getMondayOfWeek(isoDate: string): string {
   const d = new Date(isoDate + 'T12:00:00')
@@ -113,6 +112,8 @@ export function WeekPage() {
   const buckets = useBuckets()
 
   const [weekOffset, setWeekOffset] = useState(0)  // 0 = current week, -1 = last, etc.
+  const [majorsOnly, setMajorsOnly] = useState(false)
+  const nowMinutes = timeToMinutes(useClock())
 
   const weekMonday = getMondayOfWeek(isoOffset(today, weekOffset * 7))
   const days = weekDates(weekMonday)
@@ -161,18 +162,13 @@ export function WeekPage() {
     })
   }, [user, weekMonday, weekEnd])
 
-  // Week shows MAJOR tasks only — high-altitude intent, not minute detail (§25).
-  // Day view keeps the full timeline; rings below still score every block.
-  const majorBlocks = blocks.filter(b => b.is_major)
-
-  // Group major blocks by date for the grid
-  const blocksByDate: Record<string, RichBlock[]> = {}
-  for (const d of days) blocksByDate[d] = []
-  for (const b of majorBlocks) {
-    if (blocksByDate[b.date]) blocksByDate[b.date].push(b)
-  }
+  // The week defaults to everything you actually planned; the Majors filter is
+  // the high-altitude view (§25) kept one tap away rather than being the only one.
+  const shownBlocks = majorsOnly ? blocks.filter(b => b.is_major) : blocks
 
   const { byBucket, overall } = computeScores(blocks, plans, buckets)
+  const committedDates = new Set(plans.filter(p => p.committed_at).map(p => p.date))
+  const majorCount = blocks.filter(b => b.is_major).length
 
   // Week label
   const weekStart = new Date(weekMonday + 'T12:00:00')
@@ -193,21 +189,23 @@ export function WeekPage() {
           marginBottom: 24, '--d': '0s',
         } as CSSProperties}
       >
-        <button
-          onClick={() => setWeekOffset(o => o - 1)}
-          style={navBtnStyle}
-          aria-label="Previous week"
-        >‹</button>
+        <button onClick={() => setWeekOffset(o => o - 1)} style={navBtnStyle} aria-label="Previous week">‹</button>
 
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontFamily: 'var(--font-voice)', fontSize: 18, fontWeight: 500 }}>
             {weekLabel}
           </div>
-          <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
-            {weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-            {' – '}
-            {weekEndDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-          </div>
+          {weekOffset === 0 ? (
+            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
+              {weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              {' – '}
+              {weekEndDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+            </div>
+          ) : (
+            <button onClick={() => setWeekOffset(0)} style={{ ...navBtnStyle, fontSize: 11, padding: '2px 0', textDecoration: 'underline' }}>
+              Back to this week
+            </button>
+          )}
         </div>
 
         <button
@@ -226,14 +224,8 @@ export function WeekPage() {
             {overall.pct === null && ' · no committed days yet'}
           </Eyebrow>
 
-          <div className="rail" style={{ marginBottom: 32 }}>
-            {/* Overall ring */}
-            <ConsistencyRing
-              score={overall}
-              color="var(--text)"
-              label="Overall"
-            />
-            {/* Per-bucket rings */}
+          <div className="rail" style={{ marginBottom: 28 }}>
+            <ConsistencyRing score={overall} color="var(--text)" label="Overall" />
             {buckets.map(bucket => (
               <ConsistencyRing
                 key={bucket.id}
@@ -246,137 +238,56 @@ export function WeekPage() {
         </div>
       )}
 
-      {/* Week grid — major tasks only */}
+      {/* Filter */}
       {!loading && (
-        <Eyebrow style={{ marginBottom: 10, display: 'block' }}>
-          Major tasks · week intent
-        </Eyebrow>
-      )}
-      <div className="week-grid-wrap reveal" style={{ '--d': '0.1s' } as CSSProperties}>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: `repeat(7, minmax(${Math.max(90, Math.floor(100 / 7))}px, 1fr))`,
-            minWidth: 560,
-            gap: 1,
-            borderRadius: 'var(--r-md)',
-            overflow: 'hidden',
-            border: '1px solid var(--line)',
-          }}
-        >
-          {/* Day headers */}
-          {days.map((date, i) => {
-            const d = new Date(date + 'T12:00:00')
-            const isToday_day = date === today
-            const planForDay = plans.find(p => p.date === date)
-            return (
-              <div
-                key={date}
-                className={`wg-dayhead ${isToday_day ? 'today' : ''}`}
-                style={{
-                  padding: '10px 8px 8px',
-                  background: isToday_day ? 'rgba(230, 168, 120, 0.04)' : 'var(--surface)',
-                  cursor: 'pointer',
-                  borderRight: i < 6 ? '1px solid var(--line)' : 'none',
-                }}
-                onClick={() => navigate(`/day?date=${date}`)}
-              >
-                <div className="dn">{DAY_ABBR[i]}</div>
-                <div className="dd">{d.getDate()}</div>
-                {planForDay?.committed_at && (
-                  <div style={{ fontSize: 10, color: 'var(--fitness)', marginTop: 2, fontWeight: 600 }}>✓</div>
-                )}
-              </div>
-            )
-          })}
-
-          {/* Block chips per day */}
-          {days.map((date, i) => {
-            const dayBlocks = blocksByDate[date] ?? []
-            const isToday_day = date === today
-
-            return (
-              <div
-                key={date}
-                style={{
-                  background: isToday_day ? 'rgba(230, 168, 120, 0.025)' : 'var(--bg)',
-                  borderTop: '1px solid var(--line)',
-                  borderRight: i < 6 ? '1px solid var(--line)' : 'none',
-                  padding: '6px 4px',
-                  minHeight: 80,
-                  cursor: 'pointer',
-                }}
-                onClick={() => navigate(`/day?date=${date}`)}
-              >
-                {loading ? (
-                  <div style={{ height: 40 }} />
-                ) : dayBlocks.length === 0 ? (
-                  <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--text-faint)', paddingTop: 12 }}>—</div>
-                ) : (
-                  dayBlocks.map(block => {
-                    const c = block.bucket_color ? accent(block.bucket_color) : 'var(--text-faint)'
-                    return (
-                      <div
-                        key={block.id}
-                        style={{
-                          '--c': c,
-                          position: 'relative',
-                          marginBottom: 3,
-                          padding: '4px 6px',
-                          borderRadius: 7,
-                          background: `color-mix(in srgb, ${c} 15%, var(--surface))`,
-                          borderLeft: `3px solid ${c}`,
-                          opacity: block.status === 'done' ? 0.5 : block.status === 'missed' ? 0.4 : 1,
-                        } as CSSProperties}
-                      >
-                        <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {block.title}
-                        </div>
-                        <div style={{ fontSize: 10, color: 'var(--text-dim)', fontVariantNumeric: 'tabular-nums' }}>
-                          {block.start_time ? formatTime(block.start_time) : 'Anytime'}
-                        </div>
-                      </div>
-                    )
-                  })
-                )}
-              </div>
-            )
-          })}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10, flexWrap: 'wrap' }}>
+          <Eyebrow>{majorsOnly ? 'Major tasks · week intent' : 'Your week'}</Eyebrow>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button onClick={() => setMajorsOnly(false)} style={filterBtn(!majorsOnly)}>
+              All · {blocks.length}
+            </button>
+            <button onClick={() => setMajorsOnly(true)} style={filterBtn(majorsOnly)}>
+              Majors · {majorCount}
+            </button>
+          </div>
         </div>
+      )}
+
+      {/* Week grid */}
+      <div className="reveal" style={{ '--d': '0.1s' } as CSSProperties}>
+        {loading ? (
+          <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-faint)' }}>Loading…</div>
+        ) : (
+          <WeekGrid
+            days={days}
+            blocks={shownBlocks}
+            today={today}
+            committedDates={committedDates}
+            nowMin={nowMinutes}
+            onOpenDay={date => navigate(`/day?date=${date}`)}
+            onCreateAt={(date, startMin) => navigate(`/day?date=${date}&at=${minutesToTime(startMin)}`)}
+          />
+        )}
       </div>
 
       {/* Empty state for whole week */}
-      {!loading && majorBlocks.length === 0 && (
+      {!loading && shownBlocks.length === 0 && (
         <div
           className="reveal"
           style={{
-            '--d': '0.15s',
-            textAlign: 'center',
-            marginTop: 32,
-            fontSize: 14,
-            color: 'var(--text-faint)',
+            '--d': '0.15s', textAlign: 'center', marginTop: 28,
+            fontSize: 14, color: 'var(--text-faint)',
           } as CSSProperties}
         >
-          {blocks.length === 0
-            ? 'No blocks this week.'
-            : 'No major tasks this week.'}
+          {majorsOnly && blocks.length > 0
+            ? 'No major tasks this week.'
+            : 'Nothing planned this week.'}
           <br />
-          <span style={{ fontSize: 13, color: 'var(--text-faint)' }}>
-            {blocks.length === 0
-              ? ''
-              : 'Mark a task “Major” on the Day view to plan it here.'}
+          <span style={{ fontSize: 13 }}>
+            {majorsOnly && blocks.length > 0
+              ? 'Mark a task “Major” on the Day view to plan it here.'
+              : 'Tap any time above to plan it.'}
           </span>
-          <br />
-          <button
-            onClick={() => navigate('/day')}
-            style={{
-              marginTop: 12, background: 'none', border: 'none',
-              color: 'var(--text-dim)', fontSize: 14, cursor: 'pointer',
-              textDecoration: 'underline', fontFamily: 'inherit',
-            }}
-          >
-            {blocks.length === 0 ? 'Plan today →' : 'Go to Day →'}
-          </button>
         </div>
       )}
     </AppShell>
@@ -390,4 +301,21 @@ const navBtnStyle: CSSProperties = {
   fontSize: 22,
   cursor: 'pointer',
   padding: '4px 8px',
+  fontFamily: 'inherit',
+}
+
+/** Segmented All / Majors filter. */
+function filterBtn(active: boolean): CSSProperties {
+  return {
+    background: active ? 'color-mix(in srgb, var(--work) 14%, var(--bg))' : 'none',
+    border: `1px solid ${active ? 'color-mix(in srgb, var(--work) 45%, transparent)' : 'var(--line)'}`,
+    borderRadius: 100,
+    padding: '5px 12px',
+    fontSize: 11.5,
+    fontWeight: 600,
+    color: active ? 'var(--text)' : 'var(--text-dim)',
+    cursor: 'pointer',
+    fontFamily: 'inherit',
+    minHeight: 32,
+  }
 }

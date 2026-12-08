@@ -45,6 +45,33 @@ export interface QuietHours {
 
 export type OnboardingState = 'not_started' | 'buckets' | 'goals' | 'first_plan' | 'complete'
 
+/* ---- Agent API keys ---- */
+export type ApiScope = 'read' | 'write'
+
+/** What the browser may see of a key — never the hash (column grant omits it). */
+export interface ApiKey {
+  id: string
+  name: string
+  prefix: string                    // 'lm_live_' + 8 chars
+  scopes: ApiScope[]
+  last_used_at: string | null
+  created_at: string
+  revoked_at: string | null
+}
+
+/** One thing an assistant did through the agent API (agent_actions). */
+export interface AgentAction {
+  id: string
+  summary: string
+  method: string
+  path: string
+  target_table: string | null
+  undoable: boolean
+  undone_at: string | null
+  created_at: string
+  api_keys: { name: string } | null   // which assistant
+}
+
 /* ---- Core structure ---- */
 export interface Bucket {
   id: string
@@ -68,6 +95,7 @@ export interface ChiefGoal {
   deadline: string | null           // ISO date
   status: GoalStatus
   achieved_at: string | null
+  is_primary: boolean               // the bucket's chief goal; at most one active
   created_at: string
 }
 

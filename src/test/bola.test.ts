@@ -12,7 +12,8 @@
  * Env:  VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '@/lib/database.types'
 import { config } from 'dotenv'
 import { resolve } from 'path'
 
@@ -43,6 +44,9 @@ let clientA: ReturnType<typeof createClient>
 // IDs of User B's nested rows (no direct user_id — tested separately)
 let workoutIdB: string
 let workoutExerciseIdB: string
+
+// Agent API keys (api_keys has no '*' grant — tested in its own block)
+let apiKeyIdB: string
 
 beforeAll(async () => {
   // Create both test users (email_confirm bypasses the magic-link flow)
@@ -125,6 +129,14 @@ beforeAll(async () => {
   await admin.from('events').insert({ user_id: uidB, type: 'task', weight: 1, payload: {} })
   await admin.from('unlocks').insert({ user_id: uidB, feature: 'week_zoom' })
   await admin.from('notifications_log').insert({ user_id: uidB, type: 'morning_kickoff', date: '2026-06-04' })
+
+  // create_api_key() is auth.uid()-scoped, so B's key is seeded directly.
+  const { data: kb, error: kbErr } = await admin
+    .from('api_keys')
+    .insert({ user_id: uidB, name: 'B-key', prefix: 'lm_live_bbbbbbbb', key_hash: `bola-fake-hash-${TS}`, scopes: ['read', 'write'] })
+    .select('id').single()
+  if (kbErr) throw new Error(`seed api_key: ${kbErr.message}`)
+  apiKeyIdB = kb!.id
 })
 
 afterAll(async () => {
@@ -188,5 +200,84 @@ describe('BOLA — User A cannot access User B data via PostgREST API', () => {
     const rows = await asA('workout_sets')
     const leaked = rows.filter(r => r['workout_exercise_id'] === workoutExerciseIdB)
     expect(leaked, `workout_sets leaked ${leaked.length} row(s)`).toHaveLength(0)
+  })
+})
+
+// ─────────────────────────────────────────────────────────────
+// Agent API keys — the hash never leaves the server, keys stay put
+// ─────────────────────────────────────────────────────────────
+describe('api_keys — isolation, hidden hash, one-way revoke', () => {
+  const COLS = 'id, user_id, name, prefix, scopes, last_used_at, created_at, revoked_at'
+  let keyA: string
+  let keyIdA: string
+  // Typed views of the shared clients, so rpc()/from() know the api_keys shapes.
+  const A  = () => clientA as unknown as SupabaseClient<Database>
+  const AD = () => admin   as unknown as SupabaseClient<Database>
+
+  beforeAll(async () => {
+    const { data, error } = await A().rpc('create_api_key', { p_name: 'A-key', p_scopes: ['read'] })
+    if (error) throw new Error(`create_api_key A: ${error.message}`)
+    keyA = data as string
+    const { data: row } = await AD().from('api_keys').select('id').eq('user_id', uidA).single()
+    keyIdA = row!.id
+  })
+
+  it('create_api_key returns lm_live_ + 43 base64url chars, once', () => {
+    expect(keyA).toMatch(/^lm_live_[A-Za-z0-9_-]{43}$/)
+  })
+
+  it('stored hash = sha256 hex of the key; prefix = first 16 chars (edge-function contract)', async () => {
+    const { createHash } = await import('crypto')
+    const { data } = await AD().from('api_keys').select('key_hash, prefix, scopes').eq('id', keyIdA).single()
+    expect(data!.key_hash).toBe(createHash('sha256').update(keyA).digest('hex'))
+    expect(data!.prefix).toBe(keyA.slice(0, 16))
+    expect(data!.scopes).toEqual(['read'])
+  })
+
+  it('User A sees 0 of User B keys', async () => {
+    const { data, error } = await A().from('api_keys').select(COLS)
+    expect(error).toBeNull()
+    const rows = (data ?? []) as Record<string, unknown>[]
+    expect(rows.filter(r => r['user_id'] === uidB)).toHaveLength(0)
+    expect(rows.some(r => r['id'] === keyIdA)).toBe(true)   // but does see its own
+  })
+
+  it('key_hash is unreadable even on your own key', async () => {
+    const { data, error } = await A().from('api_keys').select('key_hash').eq('id', keyIdA)
+    expect(error, 'select key_hash should be refused').not.toBeNull()
+    expect(data).toBeNull()
+  })
+
+  it('no direct INSERT', async () => {
+    const { error } = await A().from('api_keys')
+      .insert({ user_id: uidA, name: 'forged', prefix: 'lm_live_xxxxxxxx', key_hash: `forged-${TS}` })
+    expect(error, 'direct insert should be refused').not.toBeNull()
+  })
+
+  it("cannot revoke User B's key; it stays active", async () => {
+    const { error } = await A().rpc('revoke_api_key', { p_id: apiKeyIdB })
+    expect(error, 'revoking another user\'s key should fail').not.toBeNull()
+    const { data } = await AD().from('api_keys').select('revoked_at').eq('id', apiKeyIdB).single()
+    expect(data!.revoked_at).toBeNull()
+  })
+
+  it('revoke is one-way: no second revoke, no direct UPDATE to clear revoked_at', async () => {
+    const first = await A().rpc('revoke_api_key', { p_id: keyIdA })
+    expect(first.error).toBeNull()
+
+    const again = await A().rpc('revoke_api_key', { p_id: keyIdA })
+    expect(again.error, 'second revoke should fail').not.toBeNull()
+
+    const revive = await A().from('api_keys').update({ revoked_at: null }).eq('id', keyIdA)
+    expect(revive.error, 'direct update should be refused').not.toBeNull()
+
+    const { data } = await AD().from('api_keys').select('revoked_at').eq('id', keyIdA).single()
+    expect(data!.revoked_at).not.toBeNull()
+  })
+
+  it('anon cannot mint a key', async () => {
+    const anon = createClient(URL, ANON, { auth: { autoRefreshToken: false, persistSession: false } })
+    const { error } = await anon.rpc('create_api_key', { p_name: 'anon', p_scopes: ['read'] })
+    expect(error, 'anon create_api_key should fail').not.toBeNull()
   })
 })

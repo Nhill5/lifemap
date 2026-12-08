@@ -183,5 +183,15 @@ export function useBlocks(date: string) {
     refetch()
   }
 
-  return { blocks, loading, setStatus, confirmPlannedAsDone, addBlock, editBlock, carryBlock, dropBlock, moveBlock, refetch }
+  /** Drag the bottom edge: change when a block ends, keeping its start. */
+  async function resizeBlock(block: RichBlock, endMinutes: number) {
+    if (!block.start_time) return
+    const startMin = timeToMinutes(block.start_time)
+    const end = minutesToTime(Math.max(startMin + 15, endMinutes))
+    if (end === block.end_time) return
+    await supabase.from('blocks').update({ end_time: end }).eq('id', block.id)
+    refetch()
+  }
+
+  return { blocks, loading, setStatus, confirmPlannedAsDone, addBlock, editBlock, carryBlock, dropBlock, moveBlock, resizeBlock, refetch }
 }

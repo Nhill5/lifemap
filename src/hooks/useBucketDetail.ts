@@ -14,9 +14,14 @@ export interface ChiefGoalParams {
   deadline: string | null
 }
 
+/** Soft cap: warn past this many active goals in one bucket, but never block. */
+export const GOAL_SOFT_CAP = 3
+
 export interface SubGoalParams {
   title: string
   type: SubGoalType
+  /** which goal in the bucket this input serves; null = bucket-level only */
+  chiefGoalId: string | null
   cadencePerWeek: number | null
   dailyTarget: number | null
   targetUnit: string | null
@@ -32,7 +37,12 @@ export interface TrackToday {
 
 export interface BucketDetail {
   bucket: Bucket | null
+  /** the chief goal (is_primary) — the hero outcome. null if the bucket has none */
   chiefGoal: ChiefGoal | null
+  /** every active goal, chief first then oldest-first */
+  goals: ChiefGoal[]
+  /** active goals other than the chief */
+  supportingGoals: ChiefGoal[]
   subGoals: SubGoal[]
   loading: boolean
   /** today's track_log per track-it sub-goal id */
@@ -41,7 +51,15 @@ export interface BucketDetail {
   weekScheduled: Record<string, number>
   /** this week's blocks completed (done) per schedule-it sub-goal id */
   weekDone: Record<string, number>
+  /** create/update the chief goal (hero editor) */
   createOrUpdateChiefGoal(params: ChiefGoalParams): Promise<void>
+  /** add another goal to the bucket; becomes chief only if none exists yet */
+  addGoal(params: ChiefGoalParams): Promise<void>
+  updateGoal(id: string, params: ChiefGoalParams): Promise<void>
+  /** soft-delete; promotes the next oldest goal to chief if this was chief */
+  deleteGoal(id: string): Promise<void>
+  /** atomic chief swap via RPC */
+  setPrimaryGoal(id: string): Promise<void>
   addSubGoal(params: SubGoalParams): Promise<void>
   editSubGoal(id: string, params: SubGoalParams): Promise<void>
   deleteSubGoal(id: string): Promise<void>
@@ -54,7 +72,7 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
   const { start, end } = weekRange(today)
 
   const [bucket, setBucket] = useState<Bucket | null>(null)
-  const [chiefGoal, setChiefGoal] = useState<ChiefGoal | null>(null)
+  const [goals, setGoals] = useState<ChiefGoal[]>([])
   const [subGoals, setSubGoals] = useState<SubGoal[]>([])
   const [trackToday, setTrackToday] = useState<Record<string, TrackToday>>({})
   const [weekScheduled, setWeekScheduled] = useState<Record<string, number>>({})
@@ -71,7 +89,8 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
     ;(async () => {
       const [bucketRes, chiefRes, subRes] = await Promise.all([
         supabase.from('buckets').select('*').eq('id', bucketId).maybeSingle(),
-        supabase.from('chief_goals').select('*').eq('bucket_id', bucketId).eq('status', 'active').maybeSingle(),
+        supabase.from('chief_goals').select('*').eq('bucket_id', bucketId).eq('status', 'active')
+          .order('is_primary', { ascending: false }).order('created_at'),
         supabase.from('sub_goals').select('*').eq('bucket_id', bucketId).eq('status', 'active').order('created_at'),
       ])
       if (cancelled) return
@@ -111,7 +130,7 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
       }
 
       setBucket((bucketRes.data ?? null) as Bucket | null)
-      setChiefGoal((chiefRes.data ?? null) as ChiefGoal | null)
+      setGoals((chiefRes.data ?? []) as ChiefGoal[])
       setSubGoals(subs)
       setTrackToday(track)
       setWeekScheduled(scheduled)
@@ -122,22 +141,77 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
     return () => { cancelled = true }
   }, [user, bucketId, today, start, end, tick])
 
-  async function createOrUpdateChiefGoal(p: ChiefGoalParams) {
-    if (!user || !bucketId) return
-    const fields = {
+  const chiefGoal = goals.find(g => g.is_primary) ?? null
+  const supportingGoals = goals.filter(g => !g.is_primary)
+
+  function goalFields(p: ChiefGoalParams) {
+    return {
       title: p.title,
       target_value: p.targetValue,
       target_unit: p.targetUnit,
       baseline_value: p.baselineValue,
       deadline: p.deadline,
     }
+  }
+
+  /** The hero editor: edits the chief goal, or creates it if the bucket has none. */
+  async function createOrUpdateChiefGoal(p: ChiefGoalParams) {
+    if (!user || !bucketId) return
     if (chiefGoal) {
-      await supabase.from('chief_goals').update(fields).eq('id', chiefGoal.id)
+      await supabase.from('chief_goals').update(goalFields(p)).eq('id', chiefGoal.id)
     } else {
       await supabase.from('chief_goals').insert({
-        user_id: user.id, bucket_id: bucketId, status: 'active', ...fields,
+        user_id: user.id, bucket_id: bucketId, status: 'active',
+        is_primary: true, ...goalFields(p),
       })
     }
+    refetch()
+  }
+
+  /**
+   * Add a further goal. It only claims chief when the bucket has none, so the
+   * partial unique index (one active primary per bucket) can never be violated.
+   */
+  async function addGoal(p: ChiefGoalParams) {
+    if (!user || !bucketId) return
+    await supabase.from('chief_goals').insert({
+      user_id: user.id, bucket_id: bucketId, status: 'active',
+      is_primary: !chiefGoal, ...goalFields(p),
+    })
+    refetch()
+  }
+
+  async function updateGoal(id: string, p: ChiefGoalParams) {
+    if (!user) return
+    await supabase.from('chief_goals').update(goalFields(p)).eq('id', id)
+    refetch()
+  }
+
+  /**
+   * Soft-delete a goal (status 'abandoned', matching how sub-goals retire).
+   * Its inputs survive under the bucket with the link cleared, and if the chief
+   * was removed the oldest remaining goal is promoted so the hero is never empty.
+   */
+  async function deleteGoal(id: string) {
+    if (!user) return
+    const wasPrimary = goals.find(g => g.id === id)?.is_primary ?? false
+
+    await supabase.from('chief_goals')
+      .update({ status: 'abandoned', is_primary: false }).eq('id', id)
+    await supabase.from('sub_goals')
+      .update({ chief_goal_id: null }).eq('chief_goal_id', id)
+
+    if (wasPrimary) {
+      const next = goals.filter(g => g.id !== id)[0]
+      if (next) await supabase.rpc('set_primary_chief_goal', { p_goal_id: next.id })
+    }
+    refetch()
+  }
+
+  /** Promote a supporting goal to chief. Demote+promote is atomic in the RPC. */
+  async function setPrimaryGoal(id: string) {
+    if (!user) return
+    await supabase.rpc('set_primary_chief_goal', { p_goal_id: id })
     refetch()
   }
 
@@ -147,7 +221,7 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
     const { data: inserted } = await supabase.from('sub_goals').insert({
       user_id: user.id,
       bucket_id: bucketId,
-      chief_goal_id: chiefGoal?.id ?? null,
+      chief_goal_id: p.chiefGoalId,
       title: p.title,
       type: p.type,
       cadence_per_week: schedule ? p.cadencePerWeek : null,
@@ -176,6 +250,7 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
     await supabase.from('sub_goals').update({
       title: p.title,
       type: p.type,
+      chief_goal_id: p.chiefGoalId,
       cadence_per_week: schedule ? p.cadencePerWeek : null,
       daily_target: p.type === 'track_it' ? p.dailyTarget : null,
       target_unit: p.type === 'track_it' ? p.targetUnit : null,
@@ -204,8 +279,9 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
   }
 
   return {
-    bucket, chiefGoal, subGoals, loading,
+    bucket, chiefGoal, goals, supportingGoals, subGoals, loading,
     trackToday, weekScheduled, weekDone,
-    createOrUpdateChiefGoal, addSubGoal, editSubGoal, deleteSubGoal, refetch,
+    createOrUpdateChiefGoal, addGoal, updateGoal, deleteGoal, setPrimaryGoal,
+    addSubGoal, editSubGoal, deleteSubGoal, refetch,
   }
 }

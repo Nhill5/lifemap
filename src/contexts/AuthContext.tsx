@@ -32,8 +32,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .select('*')
       .eq('id', userId)
       .single()
-    setProfile(data ? (data as unknown as Profile) : null)
+    const p = data ? (data as unknown as Profile) : null
+    setProfile(p)
     setProfileLoading(false)
+    if (p) void syncTimezone(p)
+  }
+
+  /* The app reads "today" from this device's clock, but anything server-side
+     (push timing, the agent API) only knows profiles.timezone — which nothing
+     wrote, so it sat at 'UTC'. Keep it in step with the device, quietly. */
+  async function syncTimezone(p: Profile) {
+    let tz: string | undefined
+    try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return }
+    if (!tz || tz === p.timezone) return
+    const { error } = await supabase
+      .from('profiles')
+      .update({ timezone: tz, updated_at: new Date().toISOString() })
+      .eq('id', p.id)
+    if (!error) setProfile(prev => (prev && prev.id === p.id ? { ...prev, timezone: tz! } : prev))
   }
 
   useEffect(() => {
