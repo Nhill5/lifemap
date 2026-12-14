@@ -14,6 +14,8 @@ export interface PanoramaBucket {
   subGoals: SubGoal[]
   chiefPct: number    // weekly input adherence, 0–100
   paceLabel: string
+  weekDone: number    // schedule-it blocks done this week
+  weekTarget: number  // sum of schedule-it cadences per week
 }
 
 export function useBucketPanorama() {
@@ -84,7 +86,7 @@ export function useBucketPanorama() {
           paceLabel = deadline ? daysLeftLabel(deadline, today) : 'No cadence yet'
         }
 
-        return { bucket, chiefGoal, goals: bucketGoals, subGoals, chiefPct, paceLabel }
+        return { bucket, chiefGoal, goals: bucketGoals, subGoals, chiefPct, paceLabel, weekDone: done, weekTarget: target }
       })
 
       setRows(panorama)
