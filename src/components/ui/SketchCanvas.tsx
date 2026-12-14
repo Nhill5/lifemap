@@ -53,7 +53,7 @@ export function SketchCanvas({
     c.save()
     c.globalCompositeOperation = 'source-over'
     c.fillStyle = el.color
-    c.font = `${el.size}px "Hanken Grotesk", system-ui, sans-serif`
+    c.font = `${el.size}px "Geist", -apple-system, system-ui, sans-serif`
     c.textBaseline = 'top'
     el.text.split('\n').forEach((line, i) => c.fillText(line, el.x, el.y + i * el.size * 1.25))
     c.restore()
@@ -108,7 +108,7 @@ export function SketchCanvas({
     for (let i = sceneRef.current.length - 1; i >= 0; i--) {
       const el = sceneRef.current[i]
       if (el.type === 'text') {
-        if (c) c.font = `${el.size}px "Hanken Grotesk", system-ui, sans-serif`
+        if (c) c.font = `${el.size}px "Geist", -apple-system, system-ui, sans-serif`
         const lines = el.text.split('\n')
         let maxW = 0
         for (const ln of lines) maxW = Math.max(maxW, c ? c.measureText(ln).width : ln.length * el.size * 0.6)

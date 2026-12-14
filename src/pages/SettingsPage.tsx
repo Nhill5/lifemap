@@ -198,6 +198,37 @@ export function SettingsPage() {
           </div>
         </div>
 
+        {/* Appearance: theme */}
+        <div style={cardStyle}>
+          <div style={labelStyle}>Theme</div>
+          <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend className="sr-only">Theme</legend>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10 }}>
+              {([['light', 'Light'], ['dark', 'Dark'], ['system', 'Match system']] as const).map(([v, label]) => {
+                const on = settings.theme === v
+                return (
+                  <label
+                    key={v}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 10, minHeight: 48, padding: '0 14px',
+                      borderRadius: 'var(--r-md)', cursor: 'pointer', fontSize: 14, fontWeight: 500,
+                      border: on ? '2px solid var(--text)' : '1px solid var(--line-strong)',
+                      margin: on ? 0 : 1,
+                    }}
+                  >
+                    <input
+                      type="radio" name="theme" value={v} checked={on}
+                      onChange={() => setSetting('theme', v)}
+                      style={{ width: 18, height: 18, margin: 0, accentColor: 'var(--text)' }}
+                    />
+                    {label}
+                  </label>
+                )
+              })}
+            </div>
+          </fieldset>
+        </div>
+
         {/* Account — set a password */}
         <div style={cardStyle}>
           <div style={labelStyle}>Account</div>

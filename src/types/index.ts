@@ -280,9 +280,12 @@ export interface CelebrationOptions {
   color?: string
 }
 
+export type ThemePref = 'dark' | 'light' | 'system'
+
 export interface AppSettings {
   dial: AccountabilityDial
   motion: 'off' | 'calm' | 'full'
   atmos: boolean
   breathe: boolean
+  theme: ThemePref
 }

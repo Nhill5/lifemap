@@ -1,29 +1,111 @@
 import type { ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
-import { Header } from './Header'
-import { ZoomNav } from './ZoomNav'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { Icon } from '@/components/ui/Icon'
 import { ScreenWrap } from './ScreenWrap'
 
-const WIDE_ROUTES    = ['/week']
-const NO_NAV_ROUTES  = ['/login', '/onboarding']
+/* Primary destinations. Desktop shows them in the left rail; phones show
+   them in the bottom tab bar (iOS layout). */
+interface Dest {
+  to: string
+  label: string
+  icon: string
+  match: (path: string) => boolean
+}
+
+const DESTS: Dest[] = [
+  { to: '/now',      label: 'Today',    icon: 'home',     match: p => p === '/now' },
+  { to: '/day',      label: 'Calendar', icon: 'calendar', match: p => p.startsWith('/day') || p.startsWith('/week') },
+  { to: '/buckets',  label: 'Goals',    icon: 'drop',     match: p => p.startsWith('/buckets') },
+  { to: '/workouts', label: 'Training', icon: 'dumbbell', match: p => p.startsWith('/workout') },
+  { to: '/settings', label: 'Settings', icon: 'settings', match: p => p.startsWith('/settings') },
+]
+
+/* Pages that get the shared page header. Detail pages (a bucket, a note, a
+   workout session) bring their own back bar instead. */
+const TITLES: Record<string, string> = {
+  '/now': 'Today',
+  '/day': 'Calendar',
+  '/week': 'Calendar',
+  '/buckets': 'Goals',
+  '/workouts': 'Training',
+  '/settings': 'Settings',
+  '/mirror/weekly': 'Weekly mirror',
+  '/mirror/evening': 'Evening mirror',
+}
+
+const NARROW_ROUTES = ['/settings', '/mirror', '/onboarding']
+
+function todayLabel() {
+  return new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+}
 
 interface AppShellProps {
   children: ReactNode
-  gpa?: number | null
+  /** Extra controls for the right side of the page header. */
+  actions?: ReactNode
 }
 
-export function AppShell({ children, gpa }: AppShellProps) {
+export function AppShell({ children, actions }: AppShellProps) {
   const { pathname } = useLocation()
-  const wide  = WIDE_ROUTES.some(r => pathname.startsWith(r))
-  const noNav = NO_NAV_ROUTES.some(r => pathname.startsWith(r))
+  const navigate = useNavigate()
+  const title = TITLES[pathname]
+  const narrow = NARROW_ROUTES.some(r => pathname.startsWith(r))
+  const isCalendar = pathname === '/day' || pathname === '/week'
 
   return (
-    <div className={`app ${wide ? 'wide' : ''}`}>
-      <Header gpa={gpa} showGpa={!noNav} />
-      {!noNav && <ZoomNav />}
-      <ScreenWrap routeKey={pathname}>
-        {children}
-      </ScreenWrap>
+    <div className={`shell ${narrow ? 'narrow' : ''}`}>
+      <nav className="navrail" aria-label="Main">
+        <button className="logo" aria-label="Today" onClick={() => navigate('/now')}>
+          {Array.from({ length: 9 }, (_, i) => <span key={i} />)}
+        </button>
+        {DESTS.slice(0, 4).map(d => (
+          <NavLink key={d.to} to={d.to} title={d.label} aria-label={d.label} className={d.match(pathname) ? 'on' : ''}>
+            <Icon name={d.icon} size={20} stroke={1.75} />
+          </NavLink>
+        ))}
+        <NavLink to="/mirror/weekly" title="Weekly mirror" aria-label="Weekly mirror" className={pathname.startsWith('/mirror') ? 'on' : ''}>
+          <Icon name="moon" size={20} stroke={1.75} />
+        </NavLink>
+        <span className="spacer" />
+        <NavLink to="/settings" title="Settings" aria-label="Settings" className={pathname.startsWith('/settings') ? 'on' : ''}>
+          <Icon name="settings" size={20} stroke={1.75} />
+        </NavLink>
+      </nav>
+
+      <main className="main">
+        {title && (
+          <header className="page-head">
+            <div className="titles">
+              {pathname === '/now' && <span className="eyebrow-date">{todayLabel()}</span>}
+              <h1>{title}</h1>
+            </div>
+            <div className="actions">
+              {isCalendar && (
+                <nav className="seg" aria-label="Calendar view">
+                  <NavLink to="/day" className={pathname === '/day' ? 'on' : ''}>Day</NavLink>
+                  <NavLink to="/week" className={pathname === '/week' ? 'on' : ''}>Week</NavLink>
+                </nav>
+              )}
+              {pathname === '/now' && (
+                <button className="icon-btn" aria-label="Evening mirror" title="Evening mirror" onClick={() => navigate('/mirror/evening')}>
+                  <Icon name="moon" size={18} />
+                </button>
+              )}
+              {actions}
+            </div>
+          </header>
+        )}
+        <ScreenWrap routeKey={pathname}>{children}</ScreenWrap>
+      </main>
+
+      <nav className="tabbar" aria-label="Tabs">
+        {DESTS.map(d => (
+          <NavLink key={d.to} to={d.to} className={d.match(pathname) ? 'on' : ''}>
+            <Icon name={d.icon} size={25} stroke={1.7} />
+            <span>{d.label}</span>
+          </NavLink>
+        ))}
+      </nav>
     </div>
   )
 }

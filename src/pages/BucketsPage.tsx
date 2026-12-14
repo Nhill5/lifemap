@@ -71,7 +71,7 @@ function BucketComposer({
           type="button" onClick={save} disabled={busy}
           style={{
             padding: '9px 18px', borderRadius: 'var(--r-md)', border: 'none', background: accent(slot),
-            color: '#fff', fontSize: 14, fontWeight: 600, fontFamily: 'inherit',
+            color: 'var(--on-accent)', fontSize: 14, fontWeight: 600, fontFamily: 'inherit',
             cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1,
           }}
         >

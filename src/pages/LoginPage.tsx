@@ -10,7 +10,7 @@ const inputStyle: React.CSSProperties = {
 }
 const primaryBtn: React.CSSProperties = {
   padding: '12px 0', borderRadius: 'var(--r-md)', border: 'none', background: 'var(--school)',
-  color: '#fff', fontSize: 15, fontWeight: 600, fontFamily: 'inherit',
+  color: 'var(--on-accent)', fontSize: 15, fontWeight: 600, fontFamily: 'inherit',
 }
 const linkBtn: React.CSSProperties = {
   background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: 13, cursor: 'pointer', fontFamily: 'inherit',
