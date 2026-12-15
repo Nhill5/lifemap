@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import type { Profile } from '@/types'
@@ -9,6 +9,8 @@ interface AuthContextValue {
   loading: boolean
   profile: Profile | null
   profileLoading: boolean
+  /** the profile couldn't be loaded (network or server), as opposed to not existing */
+  profileError: boolean
   refreshProfile: () => Promise<void>
   signInWithOtp: (email: string) => Promise<void>
   signInWithPassword: (email: string, password: string) => Promise<void>
@@ -25,15 +27,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileLoading, setProfileLoading] = useState(true)
+  const [profileError, setProfileError] = useState(false)
+  // Whose profile is loaded (or loading). On sign-in this changes from null to
+  // the user, and until their profile arrives the app must wait: treating
+  // "signed in, no profile yet" as a new user sent people back to bucket setup.
+  const profileFor = useRef<string | null>(null)
 
   async function fetchProfile(userId: string) {
-    const { data } = await supabase
+    if (profileFor.current !== userId) {
+      profileFor.current = userId
+      setProfile(null)
+      setProfileLoading(true)
+    }
+    const { data, error } = await supabase
       .from('profiles')
       .select('*')
       .eq('id', userId)
-      .single()
+      .maybeSingle()
+    if (profileFor.current !== userId) return   // signed out or switched meanwhile
     const p = data ? (data as unknown as Profile) : null
-    setProfile(p)
+    // Keep a profile we already have if a background refresh fails.
+    if (p || !error) setProfile(p)
+    setProfileError(!!error && !p)
     setProfileLoading(false)
     if (p) void syncTimezone(p)
   }
@@ -68,7 +83,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (newSession?.user) {
         void fetchProfile(newSession.user.id)
       } else {
+        profileFor.current = null
         setProfile(null)
+        setProfileError(false)
         setProfileLoading(false)
       }
     })
@@ -124,7 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={{
       session, user: session?.user ?? null, loading,
-      profile, profileLoading, refreshProfile,
+      profile, profileLoading, profileError, refreshProfile,
       signInWithOtp, signInWithPassword, signUpWithPassword, setPassword, resetPassword, signOut,
     }}>
       {children}
