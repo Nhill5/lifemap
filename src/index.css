@@ -1655,3 +1655,19 @@ nav.seg button.on, .seg button.on, .seg a.on { color: var(--text); background: v
 .ql-icon { width: 30px; height: 30px; border-radius: 7px; display: grid; place-items: center; color: var(--on-accent); flex: none; }
 .ql-label { flex: 1; }
 .ql-hint { font-size: 14px; color: var(--text-dim); font-family: var(--font-mono); }
+
+/* ============ REDESIGN SWEEP: flat, no glows, sentence case ============ */
+.hero-block .tag .dot, .next .nb, .bucket .b-name .d, .mini .d, .confirm-row .cdot,
+.rating-row .rl .d, .bd-name .d, .progress i, .bucket .bar i, .bd-bar i { box-shadow: none; }
+.hero-block::before { box-shadow: none; }
+.bucket::before, .win .spark { display: none; }
+.voice-line, .journal-prompt { font-style: normal; }
+.win .label { text-transform: none; letter-spacing: 0; font-size: 13px; }
+.win .big { font-family: var(--font-mono); font-weight: 500; }
+.propose { background: var(--surface); border: 1px dashed var(--line-strong); }
+.evening-head .moon {
+  background: var(--surface-2); box-shadow: none; display: grid; place-items: center;
+}
+.evening-head h2 { font-family: var(--font-ui); font-weight: 600; font-size: 26px; }
+.set-input.pr { box-shadow: 0 0 0 2px color-mix(in srgb, var(--fitness) 30%, transparent); }
+.pr-flag { text-transform: none; letter-spacing: 0; border-radius: 5px; font-size: 12px; }

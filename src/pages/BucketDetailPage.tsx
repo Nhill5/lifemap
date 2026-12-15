@@ -42,7 +42,6 @@ const inputStyle: CSSProperties = {
   width: '100%', background: 'var(--bg)', border: '1px solid var(--line)',
   borderRadius: 'var(--r-sm)', padding: '9px 12px', color: 'var(--text)',
   fontSize: 14, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box',
-  colorScheme: 'dark',
 }
 
 const pillBtn: CSSProperties = {

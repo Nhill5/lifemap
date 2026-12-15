@@ -108,7 +108,7 @@ function TriageCard({ block, today, onCarry, onDrop }: TriageCardProps) {
             style={{
               flex: 1, background: 'var(--bg)', border: '1px solid var(--line)',
               borderRadius: 'var(--r-sm)', padding: '6px 10px', color: 'var(--text)',
-              fontSize: 13, fontFamily: 'inherit', outline: 'none', colorScheme: 'dark',
+              fontSize: 13, fontFamily: 'inherit', outline: 'none',
             }}
           />
           <Button

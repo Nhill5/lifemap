@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/Button'
 import { Eyebrow } from '@/components/ui/Eyebrow'
 import { VoiceLine } from '@/components/ui/VoiceLine'
 import type { AccentSlot } from '@/types'
+import { BrandMark } from '@/components/ui/BrandMark'
 
 /* ------------------------------------------------------------------ */
 /*  Types & constants                                                    */
@@ -48,13 +49,11 @@ const TRANSITION = { duration: 0.3, ease: [0.32, 0, 0.18, 1] as const }
 function WelcomeStep({ onStart }: { onStart: () => void }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, textAlign: 'center' }}>
-      <div style={{ width: 52, height: 52, borderRadius: 14, background: 'linear-gradient(145deg, var(--school), var(--hobby))', boxShadow: '0 0 32px -8px var(--school)', margin: '0 auto', position: 'relative' }}>
-        <div style={{ position: 'absolute', inset: 14, borderRadius: 5, background: 'var(--bg)' }} />
-      </div>
+      <BrandMark size={44} />
 
       <div>
         <h1 style={{ fontFamily: 'var(--font-voice)', fontSize: 36, fontWeight: 500, letterSpacing: '-0.02em', marginBottom: 10 }}>
-          Life<i>Map</i>
+          LifeMap
         </h1>
         <VoiceLine>A mirror, not a map.</VoiceLine>
       </div>
@@ -204,7 +203,7 @@ function GoalsStep({ buckets, goals, onUpdateTitle, onUpdateDeadline, onBack, on
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 10 }}>
                 <div style={{ width: 8, height: 8, borderRadius: '50%', background: accent(g.slot), flexShrink: 0 }} />
-                <span style={{ fontSize: 12, color: 'var(--text-dim)', fontWeight: 500, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+                <span style={{ fontSize: 13, color: 'var(--text-dim)', fontWeight: 600 }}>
                   {bucket.name}
                 </span>
               </div>
@@ -232,7 +231,7 @@ function GoalsStep({ buckets, goals, onUpdateTitle, onUpdateDeadline, onBack, on
                     flex: 1, background: 'var(--bg)', border: '1px solid var(--line)',
                     borderRadius: 'var(--r-sm)', padding: '6px 10px',
                     color: g.deadline ? 'var(--text)' : 'var(--text-dim)', fontSize: 13,
-                    fontFamily: 'inherit', outline: 'none', colorScheme: 'dark',
+                    fontFamily: 'inherit', outline: 'none',
                   }}
                 />
                 <span style={{ fontSize: 11, color: 'var(--text-dim)', whiteSpace: 'nowrap' }}>optional</span>
