@@ -297,6 +297,14 @@ export function DayPage() {
 
   /* ?at=HH:MM — arriving from a tapped slot on the Week grid. Open the add form
      on that time once, then drop the param so a refresh doesn't reopen it. */
+  /* ?add=1 — from the quick log: open the untimed to-do form once. */
+  const addParam = params.get('add')
+  useEffect(() => {
+    if (addParam !== '1') return
+    setSheet({ mode: 'add', start: '', end: '' })
+    setParams(dateParam === today ? {} : { date: dateParam }, { replace: true })
+  }, [addParam, dateParam, today, setParams])
+
   const atParam = params.get('at')
   useEffect(() => {
     if (!atParam || !/^\d{2}:\d{2}$/.test(atParam)) return

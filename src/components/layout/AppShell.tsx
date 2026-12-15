@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/ui/Icon'
 import { ScreenWrap } from './ScreenWrap'
+import { QuickLog } from '@/components/today/QuickLog'
 
 /* Primary destinations. Desktop shows them in the left rail; phones show
    them in the bottom tab bar (iOS layout). */
@@ -52,6 +53,7 @@ export function AppShell({ children, actions }: AppShellProps) {
   const title = TITLES[pathname]
   const narrow = NARROW_ROUTES.some(r => pathname.startsWith(r))
   const isCalendar = pathname === '/day' || pathname === '/week'
+  const [logOpen, setLogOpen] = useState(false)
 
   return (
     <div className={`shell ${narrow ? 'narrow' : ''}`}>
@@ -91,6 +93,11 @@ export function AppShell({ children, actions }: AppShellProps) {
                 </nav>
               )}
               {pathname === '/now' && (
+                <button className="icon-btn icon-btn-accent" aria-label="Log something" title="Log something" onClick={() => setLogOpen(true)}>
+                  <Icon name="plus" size={18} stroke={2.2} />
+                </button>
+              )}
+              {pathname === '/now' && (
                 <button className="icon-btn" aria-label="Activity" title="Activity" onClick={() => navigate('/activity')}>
                   <Icon name="history" size={18} />
                 </button>
@@ -106,6 +113,8 @@ export function AppShell({ children, actions }: AppShellProps) {
         )}
         <ScreenWrap routeKey={pathname}>{children}</ScreenWrap>
       </main>
+
+      <QuickLog open={logOpen} onClose={() => setLogOpen(false)} />
 
       <nav className="tabbar" aria-label="Tabs">
         {DESTS.map(d => (
