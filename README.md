@@ -4,7 +4,7 @@
 
 A dark-mode-first productivity PWA that turns life goals into a daily plan, then holds you honestly accountable without shaming you. Goals live in **buckets**, each with a chief goal and sub-goals that are either scheduled or tracked. You plan the day, run it from a Now/Next view, log what happened, and get an evening and weekly "mirror".
 
-> Status: Phase 1 build, in active development. Built solo with AI pair-programming (Claude Code) against my own written spec, with security as a first-class requirement.
+> Status: Phase 1 complete, in active development. Built solo with AI pair-programming (Claude Code) against my own written spec, with security as a first-class requirement.
 
 ![Now screen](Productivity/screenshots/now.png)
 
