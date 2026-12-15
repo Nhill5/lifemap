@@ -6,7 +6,7 @@
 /* ---- Shared ---- */
 export type BucketState = 'thriving' | 'steady' | 'wilting' | 'parked'
 export type GoalStatus   = 'active' | 'achieved' | 'abandoned' | 'replaced'
-export type SubGoalType  = 'schedule_it' | 'track_it'
+export type SubGoalType  = 'schedule_it' | 'track_it' | 'step'
 export type DataSource   = 'manual' | 'fitbit' | 'workout_logger'
 export type TaskStatus   = 'todo' | 'done' | 'dropped'
 export type BlockStatus  = 'planned' | 'done' | 'missed' | 'moved' | 'dropped'
@@ -114,6 +114,9 @@ export interface SubGoal {
   recurrence_days: number[] | null   // §25.5 — 0=Sun..6=Sat; null/empty = flexible cadence
   recurrence_time: string | null     // HH:MM — null = untimed (generates a to-do)
   recurrence_duration_min: number | null
+  target_date: string | null         // step only: "by" date; null = later
+  done_at: string | null             // step only: when ticked off
+  sort_order: number                 // step only: manual order
   created_at: string
 }
 

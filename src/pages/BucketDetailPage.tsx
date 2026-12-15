@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
+import { StepsSection } from '@/components/goals/StepsSection'
 import { BackBar } from '@/components/layout/BackBar'
 import { Button } from '@/components/ui/Button'
 import { Eyebrow } from '@/components/ui/Eyebrow'
@@ -786,6 +787,14 @@ export function BucketDetailPage() {
           )}
         </div>
       )}
+
+      {/* Steps: milestones and someday ideas that stay off the calendar */}
+      <StepsSection
+        bucketId={bucket.id}
+        goals={[...(chiefGoal ? [chiefGoal] : []), ...supportingGoals]}
+        color={color}
+        today={today}
+      />
 
       {/* Workout logger entry — the most-central bucket's daily ritual (§17) */}
       {bucket.color === 'fitness' && (
