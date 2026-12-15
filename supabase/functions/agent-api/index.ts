@@ -387,6 +387,7 @@ async function goals(ctx: Ctx) {
       id: s.id, title: s.title, type: s.type,
       cadence_per_week: s.cadence_per_week, daily_target: s.daily_target, target_unit: s.target_unit,
       recurrence_days: s.recurrence_days, recurrence_time: trimTime(s.recurrence_time),
+      target_date: s.target_date ?? null,
       this_week: c ? { scheduled: c.scheduled, done: c.done } : null,
     }
   }
