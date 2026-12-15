@@ -18,11 +18,11 @@ function fmtSleep(min: number): string {
 
 const cardStyle: CSSProperties = {
   background: 'var(--surface)', border: '1px solid var(--line)',
-  borderRadius: 'var(--r-lg)', padding: '22px 24px', marginBottom: 16,
+  borderRadius: 14, padding: '20px 22px', marginBottom: 16,
 }
 const labelStyle: CSSProperties = {
-  fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.1em',
-  color: 'var(--text-faint)', fontWeight: 600, marginBottom: 14,
+  fontSize: 17, letterSpacing: 0,
+  color: 'var(--text)', fontWeight: 600, marginBottom: 12,
 }
 
 export function SettingsPage() {
@@ -98,29 +98,12 @@ export function SettingsPage() {
   const timeInput: CSSProperties = {
     background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)',
     padding: '7px 10px', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit',
-    outline: 'none', colorScheme: 'dark',
+    outline: 'none',
   }
 
   return (
     <AppShell>
-      <div style={{ maxWidth: 540 }}>
-        <div style={{ marginBottom: 32 }}>
-          <h2
-            style={{
-              fontFamily: 'var(--font-voice)',
-              fontSize: 30,
-              fontWeight: 500,
-              letterSpacing: '-0.02em',
-              marginBottom: 6,
-            }}
-          >
-            Settings
-          </h2>
-          <p style={{ color: 'var(--text-dim)', fontSize: 14 }}>
-            More settings coming as features ship.
-          </p>
-        </div>
-
+      <div style={{ maxWidth: 640 }}>
         {/* Accountability dial */}
         <div
           style={{
@@ -134,7 +117,7 @@ export function SettingsPage() {
           <div
             style={{
               fontSize: 12,
-              textTransform: 'uppercase' as const,
+              
               letterSpacing: '0.1em',
               color: 'var(--text-faint)',
               fontWeight: 600,
@@ -174,7 +157,7 @@ export function SettingsPage() {
           <div
             style={{
               fontSize: 12,
-              textTransform: 'uppercase' as const,
+              
               letterSpacing: '0.1em',
               color: 'var(--text-faint)',
               fontWeight: 600,
@@ -350,7 +333,7 @@ export function SettingsPage() {
             {(Object.keys(NOTIFICATION_TYPES) as NotificationType[]).map(t => (
               <div key={t} style={{ fontSize: 12.5, color: 'var(--text-faint)' }}>
                 <span style={{ color: 'var(--text-dim)', fontWeight: 600 }}>{NOTIFICATION_TYPES[t].label}</span>
-                {' · '}<span style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>{NOTIFICATION_TYPES[t].tone}</span>
+                {' · '}<span>{NOTIFICATION_TYPES[t].tone}</span>
                 {' — '}{NOTIFICATION_TYPES[t].desc}
               </div>
             ))}
