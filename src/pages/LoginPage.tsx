@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
+import { BrandMark } from '@/components/ui/BrandMark'
 
 type Mode = 'password' | 'signup' | 'magic'
 
@@ -10,7 +11,7 @@ const inputStyle: React.CSSProperties = {
 }
 const primaryBtn: React.CSSProperties = {
   padding: '12px 0', borderRadius: 'var(--r-md)', border: 'none', background: 'var(--school)',
-  color: '#fff', fontSize: 15, fontWeight: 600, fontFamily: 'inherit',
+  color: 'var(--on-accent)', fontSize: 15, fontWeight: 600, fontFamily: 'inherit',
 }
 const linkBtn: React.CSSProperties = {
   background: 'none', border: 'none', color: 'var(--text-dim)', fontSize: 13, cursor: 'pointer', fontFamily: 'inherit',
@@ -64,11 +65,9 @@ export function LoginPage() {
     <div style={{ maxWidth: 420, margin: '0 auto', padding: '80px 28px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 32, position: 'relative', zIndex: 1 }}>
       {/* Wordmark */}
       <div style={{ textAlign: 'center' }}>
-        <div style={{ width: 52, height: 52, borderRadius: 14, background: 'linear-gradient(145deg, var(--school), var(--hobby))', boxShadow: '0 0 32px -8px var(--school)', margin: '0 auto 20px', position: 'relative' }}>
-          <div style={{ position: 'absolute', inset: 14, borderRadius: 5, background: 'var(--bg)' }} />
-        </div>
+        <BrandMark size={44} />
         <h1 style={{ fontFamily: 'var(--font-voice)', fontSize: 36, fontWeight: 500, letterSpacing: '-0.02em', marginBottom: 10 }}>
-          Life<i>Map</i>
+          LifeMap
         </h1>
         <p style={{ color: 'var(--text-dim)', fontSize: 15 }}>A mirror, not a map.</p>
       </div>

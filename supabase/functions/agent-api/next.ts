@@ -517,3 +517,39 @@ export function daysLabel(days: number[]): string {
   const names = days.map(d => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d])
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]
 }
+
+/* ------------------------------------------------------------------ */
+/*  Steps: sub-goals that never go on the calendar                      */
+/* ------------------------------------------------------------------ */
+
+const CALENDAR_FIELDS = ['days', 'cadence_per_week', 'time', 'end_time', 'duration_min', 'daily_target', 'target_unit']
+
+/**
+ * Body → sub-goal columns for a step (type 'step'): a title and an optional
+ * "by" date (null = later). Calendar and tracking fields are refused, and
+ * cleared, so a step never generates blocks. `base` = current row on edit.
+ */
+export function stepColumns(
+  b: Record<string, unknown>,
+  base: Record<string, unknown> | null,
+): { cols: Record<string, unknown> } | { error: string } {
+  if (CALENDAR_FIELDS.some(f => b[f] != null)) {
+    return { error: 'steps don’t go on the calendar: days, times, cadence and daily targets are for schedule_it and track_it sub-goals' }
+  }
+  const cols: Record<string, unknown> = { type: 'step' }
+  if (b.title !== undefined || !base) {
+    const e = checkText(b.title, 'title', 1, 80)
+    if (e) return { error: e }
+    cols.title = (b.title as string).trim()
+  }
+  if (b.target_date !== undefined && b.target_date !== null) {
+    const e = checkDate(b.target_date, 'target_date')
+    if (e) return { error: e }
+  }
+  cols.target_date = b.target_date !== undefined ? (b.target_date ?? null) : ((base?.target_date as string | null) ?? null)
+  Object.assign(cols, {
+    cadence_per_week: null, recurrence_days: null, recurrence_time: null, recurrence_duration_min: null,
+    daily_target: null, target_unit: null,
+  })
+  return { cols }
+}

@@ -42,6 +42,7 @@ import {
   DEFAULT_BUCKET_NAMES, deriveRating, fmt12, hhmm, isIsoDate, isoAdd, localParts, parseDays, pickSlot, rankMatches,
   recurrenceDates, recurrenceTimes, toMin, trimTime, UUID_RE, weekRange, weekdayOf,
   type BehindSubGoal, type Matchable, type NextBlock,
+  stepColumns,
 } from "./next.ts"
 import { openapi } from "./openapi.ts"
 
@@ -358,13 +359,19 @@ async function week(ctx: Ctx) {
   }
 }
 
+/** Sub-goal kinds the API exposes. Valid enum values before and after the steps migration. */
+const SUB_GOAL_API_TYPES = ["schedule_it", "track_it", "step"]
+/** Kinds a calendar block may belong to. Steps never go on the calendar. */
+const CALENDAR_SUB_TYPES = ["schedule_it", "track_it"]
+
 async function goals(ctx: Ctx) {
   const [buckets, goalRows, subs, progress, cadence] = await Promise.all([
     own(ctx.uid, "buckets", "id, name, color, state, sort_order").is("archived_at", null).order("sort_order"),
     own(ctx.uid, "chief_goals", "id, bucket_id, title, is_primary, target_value, target_unit, baseline_value, deadline, created_at")
       .eq("status", "active").order("is_primary", { ascending: false }).order("created_at"),
-    own(ctx.uid, "sub_goals", "id, bucket_id, chief_goal_id, title, type, cadence_per_week, daily_target, target_unit, recurrence_days, recurrence_time")
-      .eq("status", "active").order("created_at"),
+    own(ctx.uid, "sub_goals", "id, bucket_id, chief_goal_id, title, type, cadence_per_week, daily_target, target_unit, recurrence_days, recurrence_time, target_date")
+      // Open steps are listed too, with their target_date.
+      .eq("status", "active").in("type", SUB_GOAL_API_TYPES).order("created_at"),
     own(ctx.uid, "chief_goal_progress", "chief_goal_id, date, value").order("date"),
     cadenceFor(ctx.uid, ctx.today),
   ])
@@ -658,11 +665,11 @@ async function resolveTask(ctx: Ctx, ref: string): Promise<Row> {
     t => `${t.title}${t.date ? ` (due ${t.date})` : ""}`)
 }
 
-async function resolveSubGoal(ctx: Ctx, v: unknown, type?: string): Promise<Row> {
+async function resolveSubGoal(ctx: Ctx, v: unknown, type?: string | string[], statuses: string[] = ["active"]): Promise<Row> {
   if (typeof v !== "string" || !v.trim()) bad("sub_goal must be a sub-goal id or title")
   const s = (v as string).trim()
-  let q = own(ctx.uid, "sub_goals", SUB_SNAP).eq("status", "active")
-  if (type) q = q.eq("type", type)
+  let q = own(ctx.uid, "sub_goals", SUB_SNAP).in("status", statuses)
+  q = typeof type === "string" ? q.eq("type", type) : q.in("type", type ?? SUB_GOAL_API_TYPES)
   const list = rows<Row & Matchable>(await q)
   if (UUID_RE.test(s)) {
     const hit = list.find(x => x.id === s)
@@ -715,7 +722,7 @@ async function createBlock(ctx: Ctx) {
 
   if (b.sub_goal_id != null) {
     if (b.task_id != null || b.bucket != null) bad("a sub-goal block takes its bucket from the sub-goal — leave out task_id and bucket")
-    subGoalId = (await resolveSubGoal(ctx, b.sub_goal_id)).id
+    subGoalId = (await resolveSubGoal(ctx, b.sub_goal_id, CALENDAR_SUB_TYPES)).id
     source = "sub_goal"
   } else if (b.task_id != null) {
     if (typeof b.task_id !== "string" || !UUID_RE.test(b.task_id)) bad("task_id must be a task id")
@@ -1130,7 +1137,7 @@ async function logWorkout(ctx: Ctx) {
 const BUCKET_SNAP = "id, name, color, state, sort_order, archived_at"
 const GOAL_SNAP = "id, bucket_id, title, target_value, target_unit, baseline_value, deadline, status, is_primary, created_at"
 const SUB_SNAP = "id, bucket_id, chief_goal_id, title, type, cadence_per_week, daily_target, target_unit, " +
-  "recurrence_days, recurrence_time, recurrence_duration_min, status, data_source"
+  "recurrence_days, recurrence_time, recurrence_duration_min, status, data_source, target_date, done_at"
 
 /** Delete the caller's rows matching `where` and return them whole, for the log (and Undo's re-insert). */
 async function deleteOwn(ctx: Ctx, table: string, where: (q: ReturnType<typeof svc.from>) => unknown): Promise<Row[]> {
@@ -1356,7 +1363,7 @@ async function dropGoal(ctx: Ctx) {
 
 /* ---- sub-goals ---- */
 
-const SUB_FIELDS = ["title", "type", "goal", "bucket", "days", "cadence_per_week", "time", "end_time", "duration_min", "daily_target", "target_unit"]
+const SUB_FIELDS = ["title", "type", "goal", "bucket", "days", "cadence_per_week", "time", "end_time", "duration_min", "daily_target", "target_unit", "target_date", "done"]
 
 /**
  * Body → sub-goal columns, normalised the way BucketDetailPage saves them:
@@ -1367,7 +1374,15 @@ const SUB_FIELDS = ["title", "type", "goal", "bucket", "days", "cadence_per_week
 function subGoalColumns(b: Json, base: Row | null): Json {
   const out: Json = {}
   const type = (b.type ?? base?.type ?? "schedule_it") as string
-  if (!["schedule_it", "track_it"].includes(type)) bad("type must be schedule_it or track_it")
+  if (!["schedule_it", "track_it", "step"].includes(type)) bad("type must be schedule_it, track_it or step")
+  if (type === "step") {
+    const r = stepColumns(b, base)
+    if ("error" in r) bad(r.error)
+    return (r as { cols: Json }).cols
+  }
+  if (b.target_date != null) bad("target_date is for steps (type: step)")
+  if (b.done !== undefined) bad("done is for steps (type: step)")
+  out.target_date = null   // turning a step into a habit drops its "by" date
   out.type = type
   if (b.title !== undefined || !base) { need(checkText(b.title, "title", 1, 80)); out.title = (b.title as string).trim() }
 
@@ -1414,6 +1429,7 @@ function subGoalColumns(b: Json, base: Row | null): Json {
 }
 
 function describeSub(s: Row): string {
+  if (s.type === "step") return s.target_date ? `a step due by ${s.target_date}` : "a step for later"
   if (s.type === "track_it") return s.daily_target != null ? `a daily target of ${s.daily_target}${s.target_unit ? ` ${s.target_unit}` : ""}` : "a daily tracker"
   const days = s.recurrence_days as number[] | null
   const t = recurrenceTimes(s.recurrence_time as string | null, s.recurrence_duration_min as number | null)
@@ -1455,8 +1471,15 @@ async function patchSubGoal(ctx: Ctx) {
   const b = ctx.body
   allow(b, SUB_FIELDS.filter(f => f !== "bucket"))
   if (!Object.keys(b).length) bad(`send at least one of: ${SUB_FIELDS.filter(f => f !== "bucket").join(", ")}`)
-  const sub = await resolveSubGoal(ctx, ctx.ref!)
+  // Done steps can be reopened, so look them up too.
+  const sub = await resolveSubGoal(ctx, ctx.ref!, undefined, ["active", "achieved"])
   const cols = subGoalColumns(b, sub)
+  if (b.done !== undefined) {
+    if (typeof b.done !== "boolean") bad("done must be true or false")
+    cols.status = b.done ? "achieved" : "active"
+    cols.done_at = b.done ? new Date().toISOString() : null
+    if ((sub.status === "achieved") === b.done) { delete cols.status; delete cols.done_at }
+  }
   if (b.goal !== undefined) {
     if (b.goal === null) cols.chief_goal_id = null
     else {
@@ -1475,10 +1498,23 @@ async function patchSubGoal(ctx: Ctx) {
   const cleared = await clearFuture(ctx, sub.id, changes)
   const added = await materialize(ctx, after, changes)
 
-  const summary = `Updated "${after.title}" — now ${describeSub(after)}.` +
+  const summary = (after.type === "step" && patch.status
+    ? (after.status === "achieved" ? `Ticked off "${after.title}".` : `Reopened "${after.title}".`)
+    : `Updated "${after.title}" — now ${describeSub(after)}.`) +
     (cleared || added ? ` Rebuilt your calendar (${added} upcoming ${added === 1 ? "block" : "blocks"}).` : "")
   const action_id = await record(ctx, { summary, table: "sub_goals", id: sub.id, changes, undoable: true })
   return { summary, data: { sub_goal: after, blocks_removed: cleared, blocks_added: added }, action_id }
+}
+
+/** Mirrors useSteps.setDone(true): tick off a step. */
+async function completeStep(ctx: Ctx) {
+  allow(ctx.body, [])
+  const sub = await resolveSubGoal(ctx, ctx.ref!, "step", ["active", "achieved"])
+  if (sub.status === "achieved") return { summary: `"${sub.title}" is already done.`, data: { sub_goal: sub }, action_id: null }
+  const after = await updateOwn(ctx, "sub_goals", sub.id, { status: "achieved", done_at: new Date().toISOString() }, SUB_SNAP)
+  const summary = `Ticked off "${sub.title}".`
+  const action_id = await record(ctx, { summary, table: "sub_goals", id: sub.id, changes: [{ table: "sub_goals", id: sub.id, before: sub, after }], undoable: true })
+  return { summary, data: { sub_goal: after }, action_id }
 }
 
 /** Mirrors useBucketDetail.deleteSubGoal: abandon + clear its future blocks. */
@@ -1530,6 +1566,7 @@ const ROUTES: Route[] = [
   R("POST", "/v1/sub-goals", createSubGoal),
   R("PATCH", "/v1/sub-goals/:ref", patchSubGoal),
   R("POST", "/v1/sub-goals/:ref/drop", dropSubGoal),
+  R("POST", "/v1/sub-goals/:ref/complete", completeStep),
 ]
 
 const MAX_BODY = 16_384

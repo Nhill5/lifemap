@@ -40,7 +40,7 @@ export function ReloadPrompt() {
       <button
         onClick={() => updateServiceWorker(true)}
         style={{
-          background: 'var(--school)', color: '#fff', border: 'none',
+          background: 'var(--school)', color: 'var(--on-accent)', border: 'none',
           borderRadius: 100, padding: '8px 16px', fontSize: 13, fontWeight: 600,
           cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap',
         }}

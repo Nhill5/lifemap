@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   decideNext, localParts, weekRange, isIsoDate, isoAdd, toMin, fmt12, computePace, computeConsistency,
-  rankMatches, isHHMM, checkText, checkNumber, checkDate, deriveRating, UUID_RE,
+  rankMatches, isHHMM, checkText, checkNumber, checkDate, deriveRating, UUID_RE, stepColumns,
   type NextBlock, type NextInput,
 } from '../../supabase/functions/agent-api/next.ts'
 
@@ -327,5 +327,42 @@ describe('structure helpers', () => {
     expect(daysLabel([1, 3, 5])).toBe('Mon, Wed and Fri')
     expect(daysLabel([1, 2, 3, 4, 5])).toBe('weekdays')
     expect(daysLabel([6])).toBe('Sat')
+  })
+})
+
+describe('stepColumns — steps stay off the calendar', () => {
+  it('builds a dated step', () => {
+    expect(stepColumns({ title: ' 195 lb bench ', type: 'step', target_date: '2027-01-04' }, null)).toEqual({
+      cols: {
+        type: 'step', title: '195 lb bench', target_date: '2027-01-04',
+        cadence_per_week: null, recurrence_days: null, recurrence_time: null, recurrence_duration_min: null,
+        daily_target: null, target_unit: null,
+      },
+    })
+  })
+
+  it('treats a missing or null date as later', () => {
+    const r = stepColumns({ title: 'Learn barre chords', type: 'step' }, null)
+    expect('cols' in r && r.cols.target_date).toBe(null)
+  })
+
+  it('keeps the existing date on edit when none is sent', () => {
+    const r = stepColumns({ title: 'New name' }, { type: 'step', title: 'Old', target_date: '2027-02-01' })
+    expect('cols' in r && r.cols.target_date).toBe('2027-02-01')
+  })
+
+  it('refuses calendar and tracking fields', () => {
+    for (const f of ['days', 'time', 'cadence_per_week', 'end_time', 'duration_min', 'daily_target', 'target_unit']) {
+      const r = stepColumns({ title: 'x', type: 'step', [f]: f === 'days' ? ['mon'] : 1 }, null)
+      expect('error' in r && r.error).toMatch(/steps don’t go on the calendar/)
+    }
+  })
+
+  it('refuses a malformed date', () => {
+    expect(stepColumns({ title: 'x', type: 'step', target_date: 'Jan 4' }, null)).toEqual({ error: 'target_date must be YYYY-MM-DD' })
+  })
+
+  it('needs a title when creating', () => {
+    expect('error' in stepColumns({ type: 'step' }, null)).toBe(true)
   })
 })

@@ -58,13 +58,13 @@ export function WeeklyMirrorPage() {
                 } as CSSProperties}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 8 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: c, boxShadow: `0 0 10px ${c}` }} />
+                  <span style={{ width: 8, height: 8, borderRadius: '50%', background: c }} />
                   <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cell.name}</span>
                 </div>
                 <div style={{ fontFamily: 'var(--font-voice)', fontSize: 22, fontWeight: 600 }}>
                   {cell.pct != null ? `${Math.round(cell.pct * 100)}%` : '—'}
                 </div>
-                <div style={{ fontSize: 11, color: 'var(--text-faint)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>
                   {stateLabel(cell.state)}
                 </div>
               </div>
@@ -80,7 +80,7 @@ export function WeeklyMirrorPage() {
           style={{
             marginBottom: 32, '--d': '0.1s', padding: '18px 20px',
             borderRadius: 'var(--r-md)', background: 'var(--surface)',
-            borderLeft: `3px solid ${accent(m.gap.color)}`, border: '1px solid var(--line)',
+            border: '1px solid var(--line)',
           } as CSSProperties}
         >
           <Eyebrow style={{ marginBottom: 8, display: 'block' }}>The gap</Eyebrow>
@@ -123,7 +123,7 @@ export function WeeklyMirrorPage() {
       {m.pattern && (
         <div className="reveal" style={{ marginBottom: 32, '--d': '0.18s' } as CSSProperties}>
           <Eyebrow style={{ marginBottom: 8, display: 'block' }}>One pattern</Eyebrow>
-          <VoiceLine style={{ fontSize: 18, fontStyle: 'italic' }}>{m.pattern}</VoiceLine>
+          <VoiceLine style={{ fontSize: 18 }}>{m.pattern}</VoiceLine>
         </div>
       )}
 
@@ -132,7 +132,7 @@ export function WeeklyMirrorPage() {
         className="reveal"
         style={{
           '--d': '0.22s', padding: '20px 22px', borderRadius: 'var(--r-md)',
-          background: 'linear-gradient(150deg, color-mix(in srgb, var(--fitness) 9%, var(--surface)), var(--surface))',
+          background: 'var(--surface)',
           border: '1px solid color-mix(in srgb, var(--fitness) 20%, transparent)',
         } as CSSProperties}
       >

@@ -31,7 +31,6 @@ function BlockRow({ block, onToggle }: { block: RichBlock; onToggle: (missed: bo
       style={{
         display: 'flex', alignItems: 'center', gap: 12, width: '100%', textAlign: 'left',
         background: 'var(--surface)', border: '1px solid var(--line)',
-        borderLeft: `3px solid ${missed ? 'var(--line-strong)' : c}`,
         borderRadius: 'var(--r-md)', padding: '11px 14px', cursor: 'pointer',
         opacity: missed ? 0.5 : 1, transition: 'opacity 0.18s', fontFamily: 'inherit',
       }}

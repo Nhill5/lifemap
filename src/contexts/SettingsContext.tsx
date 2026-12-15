@@ -8,6 +8,7 @@ const DEFAULTS: AppSettings = {
   motion: 'full',
   atmos: true,
   breathe: true,
+  theme: 'dark',
 }
 
 function load(): AppSettings {
@@ -45,6 +46,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     document.body.classList.toggle('no-atmos', !settings.atmos)
     document.body.classList.toggle('no-breathe', !settings.breathe)
   }, [settings.motion, settings.atmos, settings.breathe])
+
+  // Theme: write data-theme on <html>. "system" follows the OS and keeps
+  // following it while the app is open.
+  useEffect(() => {
+    const root = document.documentElement
+    const mq = window.matchMedia('(prefers-color-scheme: light)')
+    const apply = () => {
+      const light = settings.theme === 'light' || (settings.theme === 'system' && mq.matches)
+      root.dataset.theme = light ? 'light' : 'dark'
+    }
+    apply()
+    if (settings.theme !== 'system') return
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [settings.theme])
 
   return (
     <SettingsContext.Provider value={{ settings, setSetting }}>

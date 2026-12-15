@@ -1,6 +1,7 @@
 import { useState, useEffect, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
+import { Icon } from '@/components/ui/Icon'
 import { Eyebrow } from '@/components/ui/Eyebrow'
 import { WeekGrid } from '@/components/week/WeekGrid'
 import { useBuckets } from '@/hooks/useBuckets'
@@ -182,38 +183,16 @@ export function WeekPage() {
   return (
     <AppShell>
       {/* Week navigation */}
-      <div
-        className="reveal"
-        style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          marginBottom: 24, '--d': '0s',
-        } as CSSProperties}
-      >
-        <button onClick={() => setWeekOffset(o => o - 1)} style={navBtnStyle} aria-label="Previous week">‹</button>
-
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontFamily: 'var(--font-voice)', fontSize: 18, fontWeight: 500 }}>
-            {weekLabel}
-          </div>
-          {weekOffset === 0 ? (
-            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 2 }}>
-              {weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-              {' – '}
-              {weekEndDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-            </div>
-          ) : (
-            <button onClick={() => setWeekOffset(0)} style={{ ...navBtnStyle, fontSize: 11, padding: '2px 0', textDecoration: 'underline' }}>
-              Back to this week
-            </button>
-          )}
+      <div className="week-nav reveal" style={{ '--d': '0s' } as CSSProperties}>
+        <div className="label">
+          <strong>{weekLabel}</strong>
+          <span>{weekStart.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' – ' + weekEndDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
         </div>
-
-        <button
-          onClick={() => setWeekOffset(o => Math.min(0, o + 1))}
-          style={{ ...navBtnStyle, opacity: weekOffset === 0 ? 0.3 : 1 }}
-          disabled={weekOffset === 0}
-          aria-label="Next week"
-        >›</button>
+        <div className="btns">
+          {weekOffset !== 0 && <button className="btn-ghost" onClick={() => setWeekOffset(0)}>This week</button>}
+          <button className="icon-btn" onClick={() => setWeekOffset(o => o - 1)} aria-label="Previous week"><Icon name="chevron-left" size={18} /></button>
+          <button className="icon-btn" onClick={() => setWeekOffset(o => Math.min(0, o + 1))} disabled={weekOffset === 0} style={{ opacity: weekOffset === 0 ? 0.35 : 1 }} aria-label="Next week"><Icon name="chevron-right" size={18} /></button>
+        </div>
       </div>
 
       {/* Consistency rings */}
@@ -242,11 +221,11 @@ export function WeekPage() {
       {!loading && (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10, flexWrap: 'wrap' }}>
           <Eyebrow>{majorsOnly ? 'Major tasks · week intent' : 'Your week'}</Eyebrow>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button onClick={() => setMajorsOnly(false)} style={filterBtn(!majorsOnly)}>
+          <div className="seg" role="group" aria-label="Show">
+            <button className={!majorsOnly ? 'on' : ''} aria-pressed={!majorsOnly} onClick={() => setMajorsOnly(false)}>
               All · {blocks.length}
             </button>
-            <button onClick={() => setMajorsOnly(true)} style={filterBtn(majorsOnly)}>
+            <button className={majorsOnly ? 'on' : ''} aria-pressed={majorsOnly} onClick={() => setMajorsOnly(true)}>
               Majors · {majorCount}
             </button>
           </div>
@@ -292,30 +271,4 @@ export function WeekPage() {
       )}
     </AppShell>
   )
-}
-
-const navBtnStyle: CSSProperties = {
-  background: 'none',
-  border: 'none',
-  color: 'var(--text-dim)',
-  fontSize: 22,
-  cursor: 'pointer',
-  padding: '4px 8px',
-  fontFamily: 'inherit',
-}
-
-/** Segmented All / Majors filter. */
-function filterBtn(active: boolean): CSSProperties {
-  return {
-    background: active ? 'color-mix(in srgb, var(--work) 14%, var(--bg))' : 'none',
-    border: `1px solid ${active ? 'color-mix(in srgb, var(--work) 45%, transparent)' : 'var(--line)'}`,
-    borderRadius: 100,
-    padding: '5px 12px',
-    fontSize: 11.5,
-    fontWeight: 600,
-    color: active ? 'var(--text)' : 'var(--text-dim)',
-    cursor: 'pointer',
-    fontFamily: 'inherit',
-    minHeight: 32,
-  }
 }

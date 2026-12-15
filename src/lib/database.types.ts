@@ -558,11 +558,14 @@ export type Database = {
           chief_goal_id: string | null
           created_at: string
           daily_target: number | null
+          done_at: string | null
           data_source: Database["public"]["Enums"]["data_source"]
           id: string
           recurrence_days: number[] | null
           recurrence_duration_min: number | null
           recurrence_time: string | null
+          sort_order: number
+          target_date: string | null
           status: Database["public"]["Enums"]["goal_status"]
           target_unit: string | null
           title: string
@@ -575,11 +578,14 @@ export type Database = {
           chief_goal_id?: string | null
           created_at?: string
           daily_target?: number | null
+          done_at?: string | null
           data_source?: Database["public"]["Enums"]["data_source"]
           id?: string
           recurrence_days?: number[] | null
           recurrence_duration_min?: number | null
           recurrence_time?: string | null
+          sort_order?: number
+          target_date?: string | null
           status?: Database["public"]["Enums"]["goal_status"]
           target_unit?: string | null
           title: string
@@ -592,11 +598,14 @@ export type Database = {
           chief_goal_id?: string | null
           created_at?: string
           daily_target?: number | null
+          done_at?: string | null
           data_source?: Database["public"]["Enums"]["data_source"]
           id?: string
           recurrence_days?: number[] | null
           recurrence_duration_min?: number | null
           recurrence_time?: string | null
+          sort_order?: number
+          target_date?: string | null
           status?: Database["public"]["Enums"]["goal_status"]
           target_unit?: string | null
           title?: string
@@ -1006,7 +1015,7 @@ export type Database = {
         | "goals"
         | "first_plan"
         | "complete"
-      sub_goal_type: "schedule_it" | "track_it"
+      sub_goal_type: "schedule_it" | "track_it" | "step"
       task_status: "todo" | "done" | "dropped"
       track_rating: "hit" | "close" | "missed"
       weight_unit: "lb" | "kg"
@@ -1132,7 +1141,7 @@ export const Constants = {
       journal_scope: ["day", "week"],
       notification_type: ["morning_kickoff", "drift_catch", "slip_catch", "evening_mirror", "celebration"],
       onboarding_state: ["not_started", "buckets", "goals", "first_plan", "complete"],
-      sub_goal_type: ["schedule_it", "track_it"],
+      sub_goal_type: ["schedule_it", "track_it", "step"],
       task_status: ["todo", "done", "dropped"],
       track_rating: ["hit", "close", "missed"],
       weight_unit: ["lb", "kg"],

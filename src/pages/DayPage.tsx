@@ -9,7 +9,10 @@ import { useBuckets } from '@/hooks/useBuckets'
 import { useBlocks, type RichBlock, type EditBlockParams } from '@/hooks/useBlocks'
 import { useDayPlan } from '@/hooks/useDayPlan'
 import { useProposals } from '@/hooks/useProposals'
-import { useToday, isoOffset, formatDateLabel } from '@/hooks/useToday'
+import { useToday, isoOffset } from '@/hooks/useToday'
+import { DayStrip } from '@/components/calendar/DayStrip'
+import { useAgentMarks } from '@/hooks/useAgentMarks'
+import { Icon } from '@/components/ui/Icon'
 import { useClock, timeToMinutes, minutesToTime, formatTime, formatTimeRange, addMinutes } from '@/hooks/useClock'
 import { accent } from '@/lib/accent'
 import { WEEKDAYS_MON_FIRST, RECUR_DAILY, RECUR_WEEKDAYS } from '@/lib/week'
@@ -26,7 +29,6 @@ const inputStyle: CSSProperties = {
   width: '100%', background: 'var(--bg)', border: '1px solid var(--line)',
   borderRadius: 'var(--r-sm)', padding: '9px 12px', color: 'var(--text)',
   fontSize: 14, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box',
-  colorScheme: 'dark',
 }
 
 const pillBtn: CSSProperties = {
@@ -294,6 +296,14 @@ export function DayPage() {
 
   /* ?at=HH:MM — arriving from a tapped slot on the Week grid. Open the add form
      on that time once, then drop the param so a refresh doesn't reopen it. */
+  /* ?add=1 — from the quick log: open the untimed to-do form once. */
+  const addParam = params.get('add')
+  useEffect(() => {
+    if (addParam !== '1') return
+    setSheet({ mode: 'add', start: '', end: '' })
+    setParams(dateParam === today ? {} : { date: dateParam }, { replace: true })
+  }, [addParam, dateParam, today, setParams])
+
   const atParam = params.get('at')
   useEffect(() => {
     if (!atParam || !/^\d{2}:\d{2}$/.test(atParam)) return
@@ -309,11 +319,6 @@ export function DayPage() {
   useEffect(() => {
     if (sheet && sheet.mode !== 'add' && !blocksHook.loading && !sheetBlock) closeSheet()
   }, [sheet, sheetBlock, blocksHook.loading])
-
-  function navigate_date(offset: number) {
-    const newDate = isoOffset(dateParam, offset)
-    setParams(newDate === today ? {} : { date: newDate })
-  }
 
   // Repeat selected → create a recurring schedule-it sub-goal under the bucket,
   // and drop today's occurrence in immediately if today matches.
@@ -372,6 +377,7 @@ export function DayPage() {
     } finally { setCommitting(false) }
   }
 
+  const marks = useAgentMarks(dateParam, blocksHook.blocks.map(b => `${b.id}:${b.start_time}:${b.status}`).join('|'))
   const bucketById = Object.fromEntries(buckets.map(b => [b.id, b]))
   const isLoading = blocksHook.loading || dayPlan.loading
 
@@ -415,42 +421,44 @@ export function DayPage() {
     )
   }
 
+  /* Minutes planned and done per bucket, from timed blocks on this day */
+  const splitMap: Record<string, { id: string; name: string; color: string; planned: number; done: number }> = {}
+  for (const b of timedBlocks) {
+    if (!b.bucket_id || !b.bucket_color || !b.end_time || b.status === 'moved') continue
+    const min = Math.max(0, timeToMinutes(b.end_time) - timeToMinutes(b.start_time!))
+    const row = (splitMap[b.bucket_id] ??= { id: b.bucket_id, name: b.bucket_name ?? 'Bucket', color: b.bucket_color, planned: 0, done: 0 })
+    row.planned += min
+    if (b.status === 'done') row.done += min
+  }
+  const byBucket = Object.values(splitMap).sort((x, y) => y.planned - x.planned)
+  const maxPlanned = Math.max(1, ...byBucket.map(r => r.planned))
+
   return (
     <AppShell>
-      {/* Date navigation */}
-      <div className="reveal" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28, '--d': '0s' } as CSSProperties}>
-        <button onClick={() => navigate_date(-1)} style={dateNavBtn} aria-label="Previous day">‹</button>
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontFamily: 'var(--font-voice)', fontSize: 20, fontWeight: 500 }}>{isToday ? 'Today' : formatDateLabel(dateParam)}</div>
-          {isToday
-            ? <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 2 }}>{formatDateLabel(today)}</div>
-            : <button onClick={() => setParams({})} style={{ ...linkBtn, fontSize: 12, marginTop: 2 }}>Jump to today</button>}
-        </div>
-        <button onClick={() => navigate_date(1)} style={dateNavBtn} aria-label="Next day">›</button>
+      <DayStrip
+        date={dateParam}
+        today={today}
+        refreshKey={blocksHook.blocks.length}
+        onSelect={d => setParams(d === today ? {} : { date: d })}
+      />
+
+      <div className="cal-dayhead">
+        <h2>{new Date(dateParam + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h2>
+        {!isLoading && (
+          <span>
+            {blocksHook.blocks.length === 0 ? 'Nothing planned' : `${blocksHook.blocks.length} planned`}
+            {dayPlan.isCommitted && ' · committed'}
+          </span>
+        )}
       </div>
 
       {isLoading ? (
-        <div style={{ height: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-faint)' }}>Loading…</div>
+        <div className="td-card td-loading" aria-busy="true">Loading…</div>
       ) : (
-        <>
-          {/* Anytime today — untimed to-dos */}
-          {untimedBlocks.length > 0 && (
-            <div className="reveal" style={{ marginBottom: 20, '--d': '0.04s' } as CSSProperties}>
-              <Eyebrow style={{ marginBottom: 10, display: 'block' }}>Anytime today</Eyebrow>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {untimedBlocks.map(b => <AnytimeCard key={b.id} block={b} />)}
-              </div>
-            </div>
-          )}
-
+        <div className="cal-cols">
           {/* The time canvas */}
-          <div className="reveal" style={{ '--d': '0.06s' } as CSSProperties}>
-            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6, gap: 12 }}>
-              <Eyebrow>Schedule</Eyebrow>
-              <span style={{ fontSize: 11, color: 'var(--text-faint)', textAlign: 'right' }}>
-                Tap a gap to plan it · drag <span style={{ fontSize: 13 }}>⠿</span> to move · drag the edge to stretch
-              </span>
-            </div>
+          <section className="cal-canvas td-card" aria-label="Schedule">
+            <p className="cal-hint">Tap a gap to plan it · drag <span aria-hidden="true">⠿</span> to move · drag the bottom edge to change length</p>
             <DayTimeline
               blocks={timedBlocks}
               bucketById={bucketById}
@@ -460,47 +468,63 @@ export function DayPage() {
               onMove={(block, startMin) => blocksHook.moveBlock(block, startMin)}
               onResize={(block, endMin) => blocksHook.resizeBlock(block, endMin)}
               onCreateAt={openAddAt}
+              agentCreated={marks.created}
+              ghosts={marks.moved}
             />
-          </div>
+            {blocksHook.blocks.length === 0 && fixedDayCount === 0 && (
+              <p className="cal-empty">Nothing planned {isToday ? 'today' : 'for this day'}. Tap any time above to put something there.</p>
+            )}
+          </section>
 
-          {/* Untimed add — timed items come from tapping the canvas */}
-          <button onClick={() => setSheet({ mode: 'add', start: '', end: '' })} style={addBtn}>
-            <span style={{ fontSize: 18, lineHeight: 1 }}>+</span>
-            Add an untimed to-do
-          </button>
-
-          {/* Commit strip — also brings in pre-included recurrences */}
-          {!dayPlan.isCommitted && (blocksHook.blocks.length > 0 || fixedDayCount > 0) && (
-            <div className="reveal" style={{ '--d': '0.15s', marginTop: 28, padding: '18px 22px', background: 'linear-gradient(150deg, color-mix(in srgb, var(--fitness) 10%, var(--surface)), var(--surface))', border: '1px solid color-mix(in srgb, var(--fitness) 22%, transparent)', borderRadius: 'var(--r-md)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' } as CSSProperties}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 15 }}>
-                  {blocksHook.blocks.length} item{blocksHook.blocks.length === 1 ? '' : 's'} planned
+          <aside className="cal-side">
+            {/* Commit: also brings in pre-included recurrences */}
+            {!dayPlan.isCommitted && (blocksHook.blocks.length > 0 || fixedDayCount > 0) && (
+              <div className="td-card cal-commit">
+                <div>
+                  <strong>{blocksHook.blocks.length} item{blocksHook.blocks.length === 1 ? '' : 's'} planned</strong>
+                  <span>{fixedDayCount > 0 ? `${fixedDayCount} recurring will be added when you commit.` : 'Commit to lock it in.'}</span>
                 </div>
-                <div style={{ fontSize: 13, color: 'var(--text-dim)', marginTop: 2 }}>
-                  {fixedDayCount > 0 ? `+${fixedDayCount} recurring will be added on commit.` : 'Commit to make it real.'}
-                </div>
+                <Button variant="primary" onClick={handleCommit} disabled={committing}>
+                  {committing ? 'Committing…' : 'Commit day'}
+                </Button>
               </div>
-              <Button variant="primary" onClick={handleCommit} disabled={committing}>
-                {committing ? 'Committing…' : 'Commit day ✓'}
-              </Button>
-            </div>
-          )}
+            )}
 
-          {dayPlan.isCommitted && (
-            <div className="reveal" style={{ '--d': '0.15s', marginTop: 28, textAlign: 'center', padding: '12px', fontSize: 13, color: 'var(--text-faint)' } as CSSProperties}>
-              ✓ Plan committed · {blocksHook.blocks.length} item{blocksHook.blocks.length === 1 ? '' : 's'}
-            </div>
-          )}
+            {/* Anytime today: untimed to-dos */}
+            <section className="td-card cal-anytime" aria-labelledby="cal-anytime-h">
+              <div className="td-card-head"><h2 id="cal-anytime-h">Anytime {isToday ? 'today' : 'this day'}</h2></div>
+              {untimedBlocks.length > 0 && (
+                <div className="cal-anytime-list">
+                  {untimedBlocks.map(b => <AnytimeCard key={b.id} block={b} />)}
+                </div>
+              )}
+              <button className="cal-add" onClick={() => setSheet({ mode: 'add', start: '', end: '' })}>
+                <Icon name="plus" size={16} /> Add a to-do
+              </button>
+            </section>
 
-          {/* Empty state */}
-          {blocksHook.blocks.length === 0 && fixedDayCount === 0 && (
-            <div className="reveal" style={{ '--d': '0.1s', textAlign: 'center', marginTop: 24, color: 'var(--text-faint)', fontSize: 14 } as CSSProperties}>
-              Nothing planned {isToday ? 'today' : 'for this day'}.
-              <br />
-              <span style={{ fontSize: 13 }}>Tap any time above to put something there.</span>
-            </div>
-          )}
-        </>
+            {/* Time per bucket */}
+            {byBucket.length > 0 && (
+              <section className="td-card cal-split" aria-labelledby="cal-split-h">
+                <div className="td-card-head"><h2 id="cal-split-h">By bucket</h2></div>
+                <ul>
+                  {byBucket.map(r => (
+                    <li key={r.id} style={{ '--c': accent(r.color) } as CSSProperties}>
+                      <div className="cal-split-row">
+                        <span className="name">{r.name}</span>
+                        <span className="val">{fmtMinutes(r.done)} of {fmtMinutes(r.planned)}</span>
+                      </div>
+                      <div className="cal-split-bar" aria-hidden="true">
+                        <i className="plan" style={{ width: `${(r.planned / maxPlanned) * 100}%` }} />
+                        <i className="done" style={{ width: `${(r.done / maxPlanned) * 100}%` }} />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </aside>
+        </div>
       )}
 
       {/* ---- Sheet: the block's actions, and the add/edit forms ---- */}
@@ -629,23 +653,9 @@ function BlockDetail({
   )
 }
 
-/* ------------------------------------------------------------------ */
-/*  Shared button styles                                                */
-/* ------------------------------------------------------------------ */
-
-const dateNavBtn: CSSProperties = {
-  background: 'none', border: 'none', color: 'var(--text-dim)',
-  fontSize: 22, cursor: 'pointer', padding: '4px 10px', minHeight: 44, fontFamily: 'inherit',
-}
-
-const linkBtn: CSSProperties = {
-  background: 'none', border: 'none', color: 'var(--text-dim)',
-  fontSize: 13, cursor: 'pointer', fontFamily: 'inherit', textDecoration: 'underline', padding: 0,
-}
-
-const addBtn: CSSProperties = {
-  width: '100%', marginTop: 20, display: 'flex', alignItems: 'center', justifyContent: 'center',
-  gap: 8, background: 'none', border: '1px dashed var(--line)', borderRadius: 'var(--r-md)',
-  padding: '12px', color: 'var(--text-dim)', fontSize: 14, cursor: 'pointer',
-  transition: 'border-color 0.15s, color 0.15s', fontFamily: 'inherit', minHeight: 44,
+/** 90 → "1 h 30", 45 → "45 min" */
+function fmtMinutes(min: number): string {
+  const h = Math.floor(min / 60), m = min % 60
+  if (!h) return `${m} min`
+  return m ? `${h} h ${m}` : `${h} h`
 }

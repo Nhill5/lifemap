@@ -34,6 +34,10 @@ interface DayTimelineProps {
   onMove: (block: RichBlock, startMin: number) => void
   onResize: (block: RichBlock, endMin: number) => void
   onCreateAt: (startMin: number, endMin: number) => void
+  /** block id → assistant name, for blocks an assistant created */
+  agentCreated?: Map<string, string>
+  /** where assistants moved blocks from: drawn as dashed outlines */
+  ghosts?: { id: string; who: string; fromStart: string; fromEnd: string | null }[]
 }
 
 type DragMode = 'move' | 'resize'
@@ -52,7 +56,7 @@ interface DragState {
 
 export function DayTimeline({
   blocks, bucketById, nowMin, selectedId,
-  onSelect, onMove, onResize, onCreateAt,
+  onSelect, onMove, onResize, onCreateAt, agentCreated, ghosts = [],
 }: DayTimelineProps) {
   const trackRef = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
@@ -63,7 +67,12 @@ export function DayTimeline({
     return { startMin, endMin: Math.max(endMin, startMin + SNAP_MIN) }
   }
 
-  const { from, to } = visibleHourRange(blocks.map(spanOf), { nowMin })
+  const ghostSpans = ghosts.map(g => {
+    const startMin = timeToMinutes(g.fromStart)
+    const endMin = g.fromEnd ? timeToMinutes(g.fromEnd) : startMin + 60
+    return { g, startMin, endMin: Math.max(endMin, startMin + SNAP_MIN) }
+  })
+  const { from, to } = visibleHourRange([...blocks.map(spanOf), ...ghostSpans], { nowMin })
   const fromMin = from * 60
   const height = (to - from) * PX_PER_HOUR
 
@@ -161,6 +170,17 @@ export function DayTimeline({
         onClick={handleTrackClick}
         role="presentation"
       >
+        {ghostSpans.map(({ g, startMin, endMin }) => (
+          <div
+            key={`ghost-${g.id}`}
+            className="daycal-ghost"
+            style={{ top: topOf(startMin), height: Math.max(MIN_BLOCK_PX, (endMin - startMin) * PX_PER_MIN) - 2 }}
+            aria-hidden="true"
+          >
+            <span>Moved by {g.who}</span>
+          </div>
+        ))}
+
         {placed.map(({ item: block, startMin, endMin, col, cols }) => {
           const isDragging = drag?.id === block.id && drag.moved
           const c = block.bucket_color ? accent(block.bucket_color) : 'var(--text-faint)'
@@ -210,6 +230,7 @@ export function DayTimeline({
               ) : (
                 <>
                   {bucket && !snug && <div className="bk">{bucket.name}</div>}
+                  {agentCreated?.has(block.id) && !snug && <span className="agent-tag daycal-agent">{agentCreated.get(block.id)}</span>}
                   <div className="bt">{block.title}</div>
                   <div className="bs">
                     {formatTime(block.start_time!)}

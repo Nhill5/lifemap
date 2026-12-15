@@ -64,7 +64,7 @@ const obj = (properties: Obj, required: string[] = []) => ({ type: "object", add
 const DAY = { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }
 const SUB_PROPS: Obj = {
   title: { type: "string", minLength: 1, maxLength: 80 },
-  type: { type: "string", enum: ["schedule_it", "track_it"], default: "schedule_it" },
+  type: { type: "string", enum: ["schedule_it", "track_it", "step"], default: "schedule_it", description: "step: a milestone or someday item that never goes on the calendar." },
   goal: { type: ["string", "null"], description: "Goal id or title it serves." },
   bucket: { type: "string", description: "Bucket id or name (uses its chief goal) — give this or goal." },
   days: {
@@ -78,6 +78,8 @@ const SUB_PROPS: Obj = {
   duration_min: { type: "integer", minimum: 15, maximum: 720, description: "Instead of end_time; default 60." },
   daily_target: { type: ["number", "null"], minimum: 0, description: "track_it only." },
   target_unit: { type: ["string", "null"], maxLength: 16, description: "track_it only, e.g. cups." },
+  target_date: { type: ["string", "null"], format: "date", description: "step only: the \"by\" date (YYYY-MM-DD); null = later." },
+  done: { type: "boolean", description: "step only, on edit: true ticks it off, false reopens it." },
 }
 
 export const AGENT_GUIDE = [
@@ -214,7 +216,7 @@ export function openapi(serverUrl: string): Obj {
         "Abandon a goal. Its sub-goals stay but are unlinked; if it was the chief, the next-oldest goal becomes chief.", { byRef: true }),
 
       "/v1/sub-goals": write("post", "addSubGoal", "Add a sub-goal",
-        "Add a habit under a goal. schedule_it: fixed days (and optional time) put blocks on the calendar for the next 8 weeks; no days means a flexible cadence_per_week. track_it: a daily_target logged with /v1/track. Defaults to the bucket's chief goal when only bucket is given.",
+        "Add a habit or step under a goal. schedule_it: fixed days (and optional time) put blocks on the calendar for the next 8 weeks; no days means a flexible cadence_per_week. track_it: a daily_target logged with /v1/track. step: a milestone or someday item with an optional target_date; never on the calendar. Defaults to the bucket's chief goal when only bucket is given.",
         {
           body: obj(SUB_PROPS, ["title"]),
           example: { title: "Run", goal: "Run a 5K", days: ["mon", "wed", "fri"], time: "06:00", duration_min: 45 },
@@ -224,6 +226,8 @@ export function openapi(serverUrl: string): Obj {
         { byRef: true, body: obj(Object.fromEntries(Object.entries(SUB_PROPS).filter(([k]) => k !== "bucket"))), example: { time: "07:00" } }),
       "/v1/sub-goals/{ref}/drop": write("post", "dropSubGoal", "Drop a sub-goal",
         "Abandon a sub-goal and clear its upcoming calendar blocks (history stays).", { byRef: true }),
+      "/v1/sub-goals/{ref}/complete": write("post", "completeStep", "Tick off a step",
+        "Mark a step (type: step) done. To reopen it, edit it with done: false.", { byRef: true }),
       "/v1/workouts": write("post", "logWorkout", "Log a workout",
         "Log a workout. Exercises are matched by name (a new name creates it). Link the day's gym block to mark it done. New personal records are reported in the summary.",
         {
@@ -293,5 +297,5 @@ export const DOCUMENTED_ROUTES: [string, string][] = [
   ["post", "/v1/track"], ["post", "/v1/goals/{ref}/progress"], ["post", "/v1/journal"], ["post", "/v1/workouts"],
   ["post", "/v1/buckets"], ["patch", "/v1/buckets/{ref}"], ["post", "/v1/buckets/{ref}/archive"],
   ["post", "/v1/goals"], ["patch", "/v1/goals/{ref}"], ["post", "/v1/goals/{ref}/drop"],
-  ["post", "/v1/sub-goals"], ["patch", "/v1/sub-goals/{ref}"], ["post", "/v1/sub-goals/{ref}/drop"],
+  ["post", "/v1/sub-goals"], ["patch", "/v1/sub-goals/{ref}"], ["post", "/v1/sub-goals/{ref}/drop"], ["post", "/v1/sub-goals/{ref}/complete"],
 ]
