@@ -9,7 +9,7 @@
     "typecheck": "tsc -b",
     "preview": "vite preview",
     "test:bola": "vitest run src/test/bola.test.ts",
-    "test:unit": "vitest run src/test/next.test.ts src/test/timeline.test.ts src/test/fill.test.ts src/test/steps.test.ts src/test/weeks.test.ts src/test/activity.test.ts src/test/provenance.test.ts src/test/quicklog.test.ts",
+    "test:unit": "vitest run src/test/next.test.ts src/test/timeline.test.ts src/test/fill.test.ts src/test/steps.test.ts src/test/weeks.test.ts src/test/activity.test.ts src/test/provenance.test.ts src/test/quicklog.test.ts src/test/nutrition.test.ts",
     "test:live": "vitest run src/test/bola.test.ts src/test/agent-api.test.ts"
   },
   "dependencies": {
