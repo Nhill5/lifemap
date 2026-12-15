@@ -18,6 +18,14 @@
       href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
+    <script>
+      /* Apply the saved theme before first paint (no dark flash in light mode). */
+      try {
+        var t = (JSON.parse(localStorage.getItem('lm.settings') || '{}').theme) || 'dark';
+        var light = t === 'light' || (t === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
+        document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      } catch (e) {}
+    </script>
     <title>LifeMap</title>
   </head>
   <body>

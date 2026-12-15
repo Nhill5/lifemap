@@ -14,11 +14,13 @@ const CLOSE_AT = 110 // px dragged down before release closes the sheet
 
 export function Sheet({ open, onClose, title, children }: SheetProps) {
   const [dy, setDy] = useState(0)
+  const [settled, setSettled] = useState(false)
   const drag = useRef<{ y: number } | null>(null)
 
   useEffect(() => {
     if (!open) return
     setDy(0)
+    setSettled(false)
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
     // Keep the page behind from scrolling under the sheet
@@ -50,7 +52,8 @@ export function Sheet({ open, onClose, title, children }: SheetProps) {
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div
-        className={`sheet ${dy ? 'dragging' : ''}`}
+        className={`sheet ${dy ? 'dragging' : ''} ${settled ? 'settled' : ''}`}
+        onAnimationEnd={() => setSettled(true)}
         role="dialog"
         aria-modal="true"
         aria-label={title}

@@ -8,7 +8,7 @@ import { Icon } from '@/components/ui/Icon'
 function caption(r: BucketFillRow): string {
   if (r.fill.source === 'week') return `${r.weekDone} of ${r.weekTarget} this week`
   if (r.fill.source === 'goal') return r.paceLabel
-  return 'Add a goal or weekly plan'
+  return 'Add a target or weekly plan'
 }
 
 /** The five buckets filling with water, with the plan line and a one-line read. */

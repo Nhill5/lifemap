@@ -84,8 +84,8 @@ export function ActivityPage() {
         </div>
       )}
 
-      {loading && <div className="td-card td-loading" aria-busy="true">Loading…</div>}
-      {!loading && groups.length === 0 && (
+      {loading && actions.length === 0 && <div className="td-card td-loading" aria-busy="true">Loading…</div>}
+      {!loading && actions.length === 0 && (
         <div className="td-card td-empty"><p>No changes yet. When an assistant changes something, it shows up here with an Undo.</p></div>
       )}
 
