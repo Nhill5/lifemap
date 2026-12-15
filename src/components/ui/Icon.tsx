@@ -23,6 +23,8 @@ export function Icon({ name, size = 18, stroke = 1.8 }: IconProps) {
       return <svg {...p}><polyline points="9 18 15 12 9 6" /></svg>
     case 'plus':
       return <svg {...p}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+    case 'food':
+      return <svg {...p}><path d="M12 7c-1.5-1.6-5-1.8-6.4.6C4 10.4 5.6 16 8.2 19c1.2 1.4 2.4 1.4 3.8.6 1.4.8 2.6.8 3.8-.6 2.6-3 4.2-8.6 2.6-11.4C17 5.2 13.5 5.4 12 7z" /><path d="M12 7c0-2 1-3.5 2.6-4" /></svg>
     case 'moon':
       return <svg {...p}><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
     case 'grid':

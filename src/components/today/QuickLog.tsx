@@ -17,6 +17,8 @@ export function QuickLog({ open, onClose }: { open: boolean; onClose: () => void
     { label: 'Log a workout', color: 'var(--fitness)', icon: 'dumbbell', to: '/workout' },
     { label: 'Add a block now', hint: nextQuarter(), color: 'var(--work)', icon: 'calendar', to: `/day?at=${nextQuarter()}` },
     { label: 'Add a to-do', hint: 'anytime today', color: 'var(--school)', icon: 'plus', to: '/day?add=1' },
+    { label: 'Log food', color: 'var(--work)', icon: 'food', to: '/nutrition?add=1' },
+    { label: 'Log water', color: 'var(--hobby)', icon: 'drop', to: '/nutrition#water' },
     { label: 'Write a note', color: 'var(--hobby)', icon: 'grid', onClick: () => setPickNotes(true) },
     { label: 'Evening mirror', color: 'var(--looks)', icon: 'moon', to: '/mirror/evening' },
   ]

@@ -31,6 +31,7 @@ const TITLES: Record<string, string> = {
   '/workouts': 'Training',
   '/settings': 'Settings',
   '/activity': 'Activity',
+  '/nutrition': 'Nutrition',
   '/mirror/weekly': 'Weekly mirror',
   '/mirror/evening': 'Evening mirror',
 }
@@ -66,6 +67,9 @@ export function AppShell({ children, actions }: AppShellProps) {
             <Icon name={d.icon} size={20} stroke={1.75} />
           </NavLink>
         ))}
+        <NavLink to="/nutrition" title="Nutrition" aria-label="Nutrition" className={pathname.startsWith('/nutrition') ? 'on' : ''}>
+          <Icon name="food" size={20} stroke={1.75} />
+        </NavLink>
         <NavLink to="/activity" title="Activity" aria-label="Activity" className={pathname.startsWith('/activity') ? 'on' : ''}>
           <Icon name="history" size={20} stroke={1.75} />
         </NavLink>
