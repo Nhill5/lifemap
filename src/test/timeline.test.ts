@@ -92,6 +92,19 @@ describe('visibleHourRange', () => {
     expect(to - from).toBeGreaterThanOrEqual(6)
   })
 
+  it('reaches back to midnight for blocks in the small hours', () => {
+    const { from } = visibleHourRange([span(at(0), at(1, 30)), span(at(1, 30), at(2))])
+    expect(from).toBe(0)
+  })
+
+  it('reaches back for "now" in the small hours', () => {
+    expect(visibleHourRange([span(at(9), at(10))], { nowMin: at(2, 15) }).from).toBe(2)
+  })
+
+  it('keeps the usual 5 AM floor when nothing is that early', () => {
+    expect(visibleHourRange([span(at(5, 30), at(6))]).from).toBe(5)
+  })
+
   it('falls back to a working-day window when nothing is planned', () => {
     expect(visibleHourRange([])).toEqual({ from: 8, to: 18 })
   })
