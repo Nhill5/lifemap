@@ -77,3 +77,17 @@ export function dayVsPlan(totals: Macros, plan: PlanLike | null): 'hit' | 'under
   if (totals.kcal < t * 0.9) return 'under'
   return 'hit'
 }
+
+/** The next planned meal from now on; an untimed one once the timed ones have passed. */
+export function nextMeal<T extends MealLike>(meals: T[], nowMin: number): T | null {
+  const planned = meals.filter(m => m.status === 'planned')
+  const timed = planned.filter(m => m.time && toMin(m.time) >= nowMin).sort((a, b) => a.time!.localeCompare(b.time!))
+  return timed[0] ?? planned.find(m => !m.time) ?? null
+}
+
+/** A row of the last-7-days table: nothing to say without food, "so far" for today. */
+export function weekVerdict(totals: Macros, plan: PlanLike | null, eatenCount: number, isToday: boolean): 'hit' | 'under' | 'over' | 'none' | 'sofar' {
+  if (eatenCount === 0) return 'none'
+  if (isToday) return 'sofar'
+  return dayVsPlan(totals, plan)
+}

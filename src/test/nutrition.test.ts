@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { planForDate, dayTotals, macroPace, waterPace, dayVsPlan, type PlanLike, type MealLike } from '@/lib/nutrition'
+import { planForDate, dayTotals, macroPace, waterPace, dayVsPlan, nextMeal, weekVerdict, type PlanLike, type MealLike } from '@/lib/nutrition'
 
 const plan = (p: Partial<PlanLike>): PlanLike => ({ start_date: '2026-11-22', end_date: null, kcal: 2300, protein_g: 190, carbs_g: 240, fat_g: 65, water_ml: 3000, ...p })
 const meal = (p: Partial<MealLike>): MealLike => ({ time: '12:30', status: 'planned', on_plan: true, kcal: 640, protein_g: 52, carbs_g: 70, fat_g: 15, ...p })
@@ -80,5 +80,37 @@ describe('dayVsPlan', () => {
   it('has nothing to compare without a calorie target', () => {
     expect(dayVsPlan({ kcal: 2000, protein_g: 0, carbs_g: 0, fat_g: 0 }, null)).toBe('none')
     expect(dayVsPlan({ kcal: 2000, protein_g: 0, carbs_g: 0, fat_g: 0 }, plan({ kcal: null }))).toBe('none')
+  })
+})
+
+describe('nextMeal', () => {
+  const day = [
+    { ...meal({ time: '07:45' }), name: 'Oats' },
+    { ...meal({ time: '12:30' }), name: 'Bowl' },
+    { ...meal({ time: '19:00', status: 'eaten' }), name: 'Dinner' },
+    { ...meal({ time: null }), name: 'Shake' },
+  ]
+  it('is the first planned meal from now on, not one already past', () => {
+    expect(nextMeal(day, at(10))?.name).toBe('Bowl')
+  })
+  it('falls back to an untimed planned meal once the timed ones have passed', () => {
+    expect(nextMeal(day, at(15))?.name).toBe('Shake')
+  })
+  it('is null when nothing is left', () => {
+    expect(nextMeal([day[0]], at(15))).toBeNull()
+  })
+})
+
+describe('weekVerdict', () => {
+  const t = (kcal: number) => ({ kcal, protein_g: 0, carbs_g: 0, fat_g: 0 })
+  it('says nothing for a day with no food logged', () => {
+    expect(weekVerdict(t(0), plan({}), 0, false)).toBe('none')
+  })
+  it('calls today "so far" instead of judging it', () => {
+    expect(weekVerdict(t(900), plan({}), 2, true)).toBe('sofar')
+  })
+  it('judges finished days against the plan', () => {
+    expect(weekVerdict(t(2250), plan({}), 3, false)).toBe('hit')
+    expect(weekVerdict(t(1500), plan({}), 2, false)).toBe('under')
   })
 })

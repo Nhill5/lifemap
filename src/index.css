@@ -1710,6 +1710,7 @@ nav.seg button.on, .seg button.on, .seg a.on { color: var(--text); background: v
 .nu-primary.sm { padding: 6px 12px; font-size: 13px; min-height: 36px; }
 .nu-primary:disabled { opacity: .5; cursor: default; }
 .nu-remove { background: none; border: 0; color: var(--text-faint); font-size: 18px; width: 36px; height: 36px; border-radius: 8px; cursor: pointer; }
+.nu-undo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .nu-remove:hover { background: var(--surface-2); color: var(--text-dim); }
 .nu-table-wrap { overflow-x: auto; }
 .nu-table { width: 100%; border-collapse: collapse; font-size: 14px; }
@@ -1737,6 +1738,10 @@ nav.seg button.on, .seg button.on, .seg a.on { color: var(--text); background: v
   .nu-water-row { padding: 0 4px 16px; }
   .nu-table th, .nu-table td { padding-right: 8px; }
   .nu-meal { grid-template-columns: 1fr; gap: 6px; }
+  .nu-meal-actions { gap: 8px; }
+  .nu-meal-actions .nu-remove { margin-left: auto; }
+  .nu-primary.sm, .nu-meal-actions .btn-ghost, .nu-remove, .nu-water-row .btn-ghost { min-height: 44px; min-width: 44px; }
+  .nu-remove { width: 44px; height: 44px; }
   .nu-meal-time { padding: 0; }
   .nu-form-macros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

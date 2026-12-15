@@ -1074,6 +1074,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_water: {
+        Args: { p_user: string; p_date: string; p_delta: number }
+        Returns: number
+      }
       agent_api_authenticate: {
         Args: { p_hash: string; p_limit?: number }
         Returns: {

@@ -1697,11 +1697,11 @@ async function logWater(ctx: Ctx) {
   const cur = await own(ctx.uid, "water_logs", "date, ml").eq("date", date).maybeSingle()
   if (cur.error) throw new Error(cur.error.message)
   const before = (cur.data as Json | null) ?? null
-  const ml = Math.max(0, Number(before?.ml ?? 0) + (r as { ml: number }).ml)
-  const { data, error } = await svc.from("water_logs")
-    .upsert({ user_id: ctx.uid, date, ml, updated_at: new Date().toISOString() }, { onConflict: "user_id,date" })
-    .select("date, ml").single()
+  // Added in one statement (add_water), so two writers can't overwrite each other.
+  const { data: total, error } = await svc.rpc("add_water", { p_user: ctx.uid, p_date: date, p_delta: (r as { ml: number }).ml })
   if (error) throw new Error(error.message)
+  const ml = Number(total)
+  const data = { date, ml }
   const delta = (r as { ml: number }).ml
   const summary = `${delta > 0 ? "Added" : "Took away"} ${Math.abs(delta)} ml water ${dayLabel(ctx, date)} — ${(ml / 1000).toFixed(2)} L so far.`
   const action_id = await record(ctx, { summary, table: "water_logs", id: ctx.uid, changes: [{ table: "water_logs", id: date, before, after: data as Json }], undoable: false })

@@ -28,6 +28,8 @@ export function useNutrition(date: string) {
   const [water, setWater] = useState<Record<string, number>>({})
   const [loading, setLoading] = useState(true)
   const [note, setNote] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [removed, setRemoved] = useState<Meal | null>(null)   // last meal removed, for Undo
   const [tick, setTick] = useState(0)
   const refetch = useCallback(() => setTick(t => t + 1), [])
   const from = isoOffset(date, -(HISTORY_DAYS - 1))
@@ -45,11 +47,19 @@ export function useNutrition(date: string) {
       setPlans((p.data ?? []) as NutritionPlan[])
       setMeals((m.data ?? []) as Meal[])
       setWater(Object.fromEntries((w.data ?? []).map(r => [r.date, Number(r.ml)])))
-      setNote(p.error || m.error || w.error ? 'Couldn’t load everything. Pull to refresh in a moment.' : null)
+      setLoadFailed(!!(p.error || m.error || w.error))
+      setNote(null)
       setLoading(false)
     })
     return () => { cancelled = true }
   }, [user, date, from, tick])
+
+  // A PWA left in the background misses Muse's changes: reload on return.
+  useEffect(() => {
+    const onShow = () => { if (document.visibilityState === 'visible') refetch() }
+    document.addEventListener('visibilitychange', onShow)
+    return () => document.removeEventListener('visibilitychange', onShow)
+  }, [refetch])
 
   function settle(error: { message?: string } | null, what: string): boolean {
     if (!error) { setNote(null); return true }
@@ -58,18 +68,43 @@ export function useNutrition(date: string) {
     return false
   }
 
-  async function setStatus(m: Meal, status: Meal['status'], what: string) {
+  /**
+   * Change a meal's status only if it's still what this screen shows, so a
+   * tap on a stale list can't revive a meal Muse already replaced or removed.
+   */
+  async function setStatus(m: Meal, status: Meal['status'], what: string): Promise<boolean> {
     const eaten_at = status === 'eaten' ? new Date().toISOString() : null
-    setMeals(prev => prev.map(x => (x.id === m.id ? { ...x, status, eaten_at } : x)))
-    const { error } = await supabase.from('meals').update({ status, eaten_at }).eq('id', m.id).eq('user_id', m.user_id)
-    if (status === 'dropped') setMeals(prev => prev.filter(x => x.id !== m.id))
-    return settle(error, what)
+    setMeals(prev => status === 'dropped'
+      ? prev.filter(x => x.id !== m.id)
+      : prev.map(x => (x.id === m.id ? { ...x, status, eaten_at } : x)))
+    const { data, error } = await supabase.from('meals').update({ status, eaten_at })
+      .eq('id', m.id).eq('user_id', m.user_id).eq('status', m.status).select('id')
+    if (!settle(error, what)) return false
+    if (!data?.length) {
+      setNote('That meal changed somewhere else — here’s the latest.')
+      refetch()
+      return false
+    }
+    return true
   }
 
   const markEaten = (m: Meal) => setStatus(m, 'eaten', 'mark that eaten')
   const markSkipped = (m: Meal) => setStatus(m, 'skipped', 'mark that skipped')
   const reopen = (m: Meal) => setStatus(m, 'planned', 'reopen that meal')
-  const dropMeal = (m: Meal) => setStatus(m, 'dropped', 'remove that meal')
+  async function dropMeal(m: Meal) {
+    const ok = await setStatus(m, 'dropped', 'remove that meal')
+    if (ok) setRemoved(m)
+    return ok
+  }
+  /** Put back the meal just removed, as it was. */
+  async function undoRemove() {
+    const m = removed
+    if (!m) return false
+    setRemoved(null)
+    const ok = await setStatus({ ...m, status: 'dropped' }, m.status, 'put that meal back')
+    if (ok) refetch()
+    return ok
+  }
 
   /** Food added by hand: already eaten, off-plan. */
   async function addMeal(p: NewMeal): Promise<boolean> {
@@ -85,16 +120,14 @@ export function useNutrition(date: string) {
     return ok
   }
 
-  /** Add (or, when negative, take away) water; never below zero. */
+  /** Add (or, when negative, take away) water — added in the database, so nothing gets overwritten. */
   async function addWater(ml: number): Promise<boolean> {
     if (!user) return false
-    const next = Math.max(0, (water[date] ?? 0) + ml)
-    setWater(prev => ({ ...prev, [date]: next }))
-    const { error } = await supabase.from('water_logs').upsert(
-      { user_id: user.id, date, ml: next, updated_at: new Date().toISOString() },
-      { onConflict: 'user_id,date' },
-    )
-    return settle(error, 'log water')
+    setWater(prev => ({ ...prev, [date]: Math.max(0, (prev[date] ?? 0) + ml) }))
+    const { data, error } = await supabase.rpc('add_water', { p_user: user.id, p_date: date, p_delta: ml })
+    if (!settle(error, 'log water')) return false
+    setWater(prev => ({ ...prev, [date]: Number(data) }))
+    return true
   }
 
   return {
@@ -104,7 +137,8 @@ export function useNutrition(date: string) {
     history: meals,
     water: water[date] ?? 0,
     waterByDate: water,
-    loading, note, refetch,
+    loading, note, refetch, loadFailed,
     markEaten, markSkipped, reopen, dropMeal, addMeal, addWater,
+    removed, undoRemove, dismissRemoved: () => setRemoved(null),
   }
 }

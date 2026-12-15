@@ -7,7 +7,7 @@ import { AddFoodSheet } from '@/components/nutrition/AddFoodSheet'
 import { useNutrition } from '@/hooks/useNutrition'
 import { useToday, isoOffset, formatDateLabel } from '@/hooks/useToday'
 import { useAuth } from '@/contexts/AuthContext'
-import { dayTotals, dayVsPlan, macroPace, planForDate, waterPace, type MacroKey } from '@/lib/nutrition'
+import { dayTotals, macroPace, planForDate, waterPace, weekVerdict, type MacroKey } from '@/lib/nutrition'
 import type { Meal } from '@/types'
 
 export const MACROS: { key: MacroKey; label: string; unit: string; color: string; target: 'kcal' | 'protein_g' | 'carbs_g' | 'fat_g' }[] = [
@@ -87,6 +87,13 @@ export function NutritionPage() {
       </div>
 
       {n.note && <p className="steps-note" role="status">{n.note}</p>}
+      {n.loadFailed && <p className="steps-note" role="status">Couldn’t load everything. <button className="link-btn" onClick={n.refetch}>Try again</button></p>}
+      {n.removed && (
+        <p className="steps-note nu-undo" role="status">
+          Removed {n.removed.name}. <button className="link-btn" onClick={() => n.undoRemove()}>Undo</button>
+          <button className="link-btn" aria-label="Dismiss" onClick={n.dismissRemoved}>Dismiss</button>
+        </p>
+      )}
 
       <section className="td-card nu-phase" aria-label="Diet phase">
         {plan ? (
@@ -101,6 +108,8 @@ export function NutritionPage() {
                 plan.water_ml != null && `${(plan.water_ml / 1000).toFixed(1)} L water`].filter(Boolean).join(' · ')}
             </p>
           </>
+        ) : n.loadFailed ? (
+          <p className="nu-dim">Couldn’t load your diet phase.</p>
         ) : (
           <p className="nu-dim">No targets set. Ask Muse to set your diet phase, or just log what you eat.</p>
         )}
@@ -182,7 +191,7 @@ export function NutritionPage() {
                 const dayMeals = n.history.filter(m => m.date === d)
                 const t = dayTotals(dayMeals)
                 const p = planForDate(n.plans, d)
-                const v = dayVsPlan(t, p)
+                const v = weekVerdict(t, p, dayMeals.filter(m => m.status === 'eaten').length, d === today)
                 const label = new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })
                 return (
                   <tr key={d} className={d === date ? 'on' : ''}>
@@ -192,7 +201,8 @@ export function NutritionPage() {
                     <td>{((n.waterByDate[d] ?? 0) / 1000).toFixed(1)} L</td>
                     <td>{v === 'hit' ? <span className="chip chip-ahead">On plan</span>
                       : v === 'over' ? <span className="chip chip-behind">Over</span>
-                      : v === 'under' ? <span className="chip">Under</span> : <span className="nu-dim">—</span>}</td>
+                      : v === 'under' ? <span className="chip">Under</span>
+                      : v === 'sofar' ? <span className="nu-dim">so far</span> : <span className="nu-dim">—</span>}</td>
                   </tr>
                 )
               })}

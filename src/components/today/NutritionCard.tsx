@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { BucketVessel } from '@/components/ui/BucketVessel'
 import { useNutrition } from '@/hooks/useNutrition'
-import { dayTotals, macroPace } from '@/lib/nutrition'
+import { dayTotals, macroPace, nextMeal } from '@/lib/nutrition'
 import { hhmm, paceMinute } from '@/pages/NutritionPage'
 
 /** Today: calories and protein so far, and the next planned meal. Hidden until there's food data. */
@@ -10,7 +10,7 @@ export function NutritionCard({ today }: { today: string }) {
   if (n.loading || (!n.plan && n.meals.length === 0)) return null
   const t = dayTotals(n.meals)
   const minute = paceMinute(today, today)
-  const next = [...n.meals].filter(m => m.status === 'planned').sort((a, b) => (a.time ?? '99').localeCompare(b.time ?? '99'))[0]
+  const next = nextMeal(n.meals, minute)
   const rows = [
     { label: 'Calories', v: t.kcal, target: n.plan?.kcal ?? null, unit: 'kcal', color: 'var(--work)', key: 'kcal' as const },
     { label: 'Protein', v: t.protein_g, target: n.plan?.protein_g ?? null, unit: 'g', color: 'var(--fitness)', key: 'protein_g' as const },
