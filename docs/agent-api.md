@@ -156,12 +156,36 @@ Try asking Muse:
 - "Add a run on Monday, Wednesday and Friday at 6am to my fitness goal."
 - "Move my morning read to 7."
 
+## Nutrition (writes need an "Allow changes" key)
+
+Muse plans meals with their macros; you tap **Ate it** or **Skip** on the Nutrition page, or add food yourself. Totals count eaten meals only.
+
+| Endpoint | What it does |
+|---|---|
+| `GET /v1/nutrition?date=` | The diet phase for that day (targets), its meals, what's been eaten, and water. |
+| `POST /v1/nutrition/plan` | Start a diet phase: `name`, `start_date` (default today), optional `end_date`, `kcal`, `protein_g`, `carbs_g`, `fat_g`, `water_ml`, `bucket`. The phase before it ends the day before; past days keep their targets. |
+| `POST /v1/meals` | Plan one meal (`name`, `date`, `time`, `items`, macros), or `{ "meals": [...], "replace": true }` for a day or week (up to 50). `replace` removes only meals still planned on those dates. `"eaten": true` logs food that wasn't planned. |
+| `PATCH /v1/meals/{id or name}` | Change a meal's details. |
+| `POST /v1/meals/{id or name}/eaten` · `/skipped` · `/drop` | Same as Ate it, Skip, or removing it. |
+| `POST /v1/water` | Add water: `ml` or `cups` (240 ml). Negative corrects a mistake; never below 0. |
+
+```bash
+curl -s -X POST "$LM/v1/meals" -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"replace":true,"meals":[{"date":"2026-12-16","time":"07:45","name":"Oats + whey","kcal":540,"protein_g":42},{"date":"2026-12-16","time":"12:30","name":"Chicken rice bowl","kcal":640,"protein_g":52}]}' | jq -r .summary
+# → Planned 2 meals.
+```
+
+Try asking Muse:
+- "Set my diet phase: lean cut, 2,300 calories and 190 g protein until mid-January."
+- "Plan my meals for tomorrow."
+- "I had a protein bar, about 210 calories."
+
 ## Seeing and undoing what an assistant did
 
 **Settings → Assistant activity** lists the last 50 changes, with which key made each one.
 - **Block, to-do, bucket, goal and sub-goal changes have an Undo button.** It restores the previous state, or drops, archives or abandons something the assistant created. Recurring blocks a change cleared come back too.
 - **If you've changed that item in the app since, Undo refuses** rather than overwriting your edit.
-- **Tracker logs, goal progress, journal notes and workouts can't be undone here.** They're still listed, so you can fix them in the app.
+- **Tracker logs, goal progress, journal notes, workouts, meals and water can't be undone here.** They're still listed, so you can fix them in the app.
 
 ## Connect Muse
 

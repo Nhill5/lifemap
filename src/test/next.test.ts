@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   decideNext, localParts, weekRange, isIsoDate, isoAdd, toMin, fmt12, computePace, computeConsistency,
   rankMatches, isHHMM, checkText, checkNumber, checkDate, deriveRating, UUID_RE, stepColumns,
+  mealColumns, planColumns, waterDelta, planForDateApi,
   type NextBlock, type NextInput,
 } from '../../supabase/functions/agent-api/next.ts'
 
@@ -364,5 +365,59 @@ describe('stepColumns — steps stay off the calendar', () => {
 
   it('needs a title when creating', () => {
     expect('error' in stepColumns({ type: 'step' }, null)).toBe(true)
+  })
+})
+
+describe('nutrition — meal, plan and water validation', () => {
+  const today = '2026-12-15'
+
+  it('mealColumns: a planned meal needs a name and defaults to today', () => {
+    expect(mealColumns({ name: ' Chicken bowl ', time: '12:30', kcal: 640, protein_g: 52 }, null, today)).toEqual({
+      cols: { name: 'Chicken bowl', date: today, time: '12:30', items: null, kcal: 640, protein_g: 52, carbs_g: null, fat_g: null, status: 'planned', on_plan: true, eaten_at: null },
+    })
+    expect(mealColumns({ kcal: 300 }, null, today)).toEqual({ error: 'name must be text' })
+    expect(mealColumns({ name: '  ' }, null, today)).toEqual({ error: "name can't be empty" })
+  })
+
+  it('mealColumns: eaten: true adds off-plan food that is already eaten', () => {
+    const r = mealColumns({ name: 'Protein bar', eaten: true, kcal: 210 }, null, today) as { cols: Record<string, unknown> }
+    expect(r.cols.status).toBe('eaten')
+    expect(r.cols.on_plan).toBe(false)
+    expect(typeof r.cols.eaten_at).toBe('string')
+  })
+
+  it('mealColumns: refuses negative macros, bad times and bad dates', () => {
+    expect(mealColumns({ name: 'x', kcal: -5 }, null, today)).toEqual({ error: 'kcal must be between 0 and 20000' })
+    expect(mealColumns({ name: 'x', time: '7pm' }, null, today)).toEqual({ error: 'time must be HH:MM (24-hour)' })
+    expect(mealColumns({ name: 'x', date: '12/15' }, null, today)).toEqual({ error: 'date must be YYYY-MM-DD' })
+  })
+
+  it('mealColumns: on edit, only the fields sent change', () => {
+    const base = { name: 'Oats', date: '2026-12-14', time: '07:45', kcal: 500 }
+    expect(mealColumns({ kcal: 540 }, base, today)).toEqual({ cols: { kcal: 540 } })
+    expect(mealColumns({ time: null }, base, today)).toEqual({ cols: { time: null } })
+  })
+
+  it('planColumns: a phase needs a name; start defaults to today; end must not be before start', () => {
+    expect(planColumns({ name: 'Lean cut', kcal: 2300, protein_g: 190 }, today)).toEqual({
+      cols: { name: 'Lean cut', start_date: today, end_date: null, kcal: 2300, protein_g: 190, carbs_g: null, fat_g: null, water_ml: null },
+    })
+    expect(planColumns({ name: 'x', start_date: '2026-12-15', end_date: '2026-12-01' }, today)).toEqual({ error: 'end_date can’t be before start_date' })
+  })
+
+  it('waterDelta: ml or cups (240 ml), may be negative, never zero', () => {
+    expect(waterDelta({ ml: 500 })).toEqual({ ml: 500 })
+    expect(waterDelta({ cups: 2 })).toEqual({ ml: 480 })
+    expect(waterDelta({ ml: -250 })).toEqual({ ml: -250 })
+    expect(waterDelta({})).toEqual({ error: 'send ml or cups' })
+    expect(waterDelta({ ml: 0 })).toEqual({ error: 'ml must not be 0' })
+  })
+
+  it('planForDateApi matches the app: the plan whose range contains the date, latest start wins', () => {
+    const a = { start_date: '2026-10-01', end_date: '2026-11-21', kcal: 2500 }
+    const b = { start_date: '2026-11-22', end_date: null, kcal: 2300 }
+    expect(planForDateApi([a, b], '2026-11-01')?.kcal).toBe(2500)
+    expect(planForDateApi([a, b], '2026-12-14')?.kcal).toBe(2300)
+    expect(planForDateApi([a, b], '2026-01-01')).toBeNull()
   })
 })

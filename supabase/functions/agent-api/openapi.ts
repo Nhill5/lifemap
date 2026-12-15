@@ -61,6 +61,18 @@ function write(method: "post" | "patch", operationId: string, summary: string, d
 
 const obj = (properties: Obj, required: string[] = []) => ({ type: "object", additionalProperties: false, properties, required })
 
+const MACRO_PROPS: Obj = {
+  kcal: { type: ["number", "null"], minimum: 0, maximum: 20000 }, protein_g: { type: ["number", "null"], minimum: 0, maximum: 20000 },
+  carbs_g: { type: ["number", "null"], minimum: 0, maximum: 20000 }, fat_g: { type: ["number", "null"], minimum: 0, maximum: 20000 },
+}
+const MEAL_PROPS: Obj = {
+  name: { type: "string", minLength: 1, maxLength: 120 }, date: { ...DATE, description: "Defaults to today." },
+  time: { ...TIME, type: ["string", "null"], description: "HH:MM, 24-hour; null = anytime." },
+  items: { type: ["string", "null"], maxLength: 500, description: "What's in it, e.g. \"200 g chicken, 150 g rice\"." },
+  ...MACRO_PROPS,
+}
+const MEAL_PROPS_EATEN: Obj = { ...MEAL_PROPS, eaten: { type: "boolean", description: "true = food already eaten that wasn't planned." } }
+
 const DAY = { type: "string", enum: ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] }
 const SUB_PROPS: Obj = {
   title: { type: "string", minLength: 1, maxLength: 80 },
@@ -228,6 +240,38 @@ export function openapi(serverUrl: string): Obj {
         "Abandon a sub-goal and clear its upcoming calendar blocks (history stays).", { byRef: true }),
       "/v1/sub-goals/{ref}/complete": write("post", "completeStep", "Tick off a step",
         "Mark a step (type: step) done. To reopen it, edit it with done: false.", { byRef: true }),
+      "/v1/nutrition": read("getNutrition", "A day of food",
+        "The diet phase that applies on the date (targets: kcal, protein_g, carbs_g, fat_g, water_ml), the day's meals (planned / eaten / skipped), what's been eaten so far, and water.",
+        [DATE_PARAM]),
+      "/v1/nutrition/plan": write("post", "setNutritionPlan", "Set the diet phase",
+        "Start a diet phase with daily targets. The phase before it ends the day before start_date (past days keep their old targets); a phase with the same start_date is replaced. Targets are optional.",
+        {
+          body: obj({
+            name: { type: "string", minLength: 1, maxLength: 80 }, start_date: { ...DATE, description: "Defaults to today." },
+            end_date: { ...DATE, type: ["string", "null"], description: "null = open-ended." },
+            ...MACRO_PROPS, water_ml: { type: ["number", "null"], minimum: 0 },
+            bucket: { type: ["string", "null"], description: "Bucket id or name, a label only." },
+          }, ["name"]),
+          example: { name: "Lean cut · phase 2", start_date: "2026-11-22", end_date: "2027-01-16", kcal: 2300, protein_g: 190, carbs_g: 240, fat_g: 65, water_ml: 3000 },
+        }),
+      "/v1/meals": write("post", "addMeals", "Plan meals or log food",
+        "Plan one meal, or a day or week at once with { meals: [...] } (up to 50). Planned meals wait for the user to tap Ate it or Skip. replace: true first removes the still-planned meals on the dates sent (eaten and skipped ones are kept). For food already eaten that wasn't planned, send eaten: true.",
+        {
+          body: { oneOf: [obj(MEAL_PROPS_EATEN, ["name"]), obj({ meals: { type: "array", minItems: 1, maxItems: 50, items: obj(MEAL_PROPS_EATEN, ["name"]) }, replace: { type: "boolean", default: false } }, ["meals"])] },
+          example: { replace: true, meals: [
+            { date: "2026-12-16", time: "07:45", name: "Oats + whey", items: "80 g oats, 1 scoop whey, berries", kcal: 540, protein_g: 42, carbs_g: 70, fat_g: 12 },
+            { date: "2026-12-16", time: "12:30", name: "Chicken rice bowl", kcal: 640, protein_g: 52, carbs_g: 75, fat_g: 14 },
+          ] },
+        }),
+      "/v1/meals/{ref}": write("patch", "editMeal", "Edit a meal",
+        "Change a meal's name, date, time, items or macros. Refer to it by id or name (meals within a week either side of today).",
+        { byRef: true, body: obj(MEAL_PROPS), example: { time: "13:00", kcal: 600 } }),
+      "/v1/meals/{ref}/eaten": write("post", "mealEaten", "Mark a meal eaten", "Same as the user tapping Ate it.", { byRef: true }),
+      "/v1/meals/{ref}/skipped": write("post", "mealSkipped", "Mark a meal skipped", "Same as the user tapping Skip.", { byRef: true }),
+      "/v1/meals/{ref}/drop": write("post", "dropMeal", "Remove a meal", "Take a meal off the plan (kept in history, hidden everywhere).", { byRef: true }),
+      "/v1/water": write("post", "logWater", "Log water",
+        "Add water to a day's total, in ml or cups (1 cup = 240 ml). A negative amount corrects a mistake; the total never goes below 0.",
+        { body: obj({ ml: { type: "number", minimum: -5000, maximum: 5000 }, cups: { type: "number", minimum: -20, maximum: 20 }, date: DATE }), example: { ml: 500 } }),
       "/v1/workouts": write("post", "logWorkout", "Log a workout",
         "Log a workout. Exercises are matched by name (a new name creates it). Link the day's gym block to mark it done. New personal records are reported in the summary.",
         {
@@ -298,4 +342,6 @@ export const DOCUMENTED_ROUTES: [string, string][] = [
   ["post", "/v1/buckets"], ["patch", "/v1/buckets/{ref}"], ["post", "/v1/buckets/{ref}/archive"],
   ["post", "/v1/goals"], ["patch", "/v1/goals/{ref}"], ["post", "/v1/goals/{ref}/drop"],
   ["post", "/v1/sub-goals"], ["patch", "/v1/sub-goals/{ref}"], ["post", "/v1/sub-goals/{ref}/drop"], ["post", "/v1/sub-goals/{ref}/complete"],
+  ["get", "/v1/nutrition"], ["post", "/v1/nutrition/plan"], ["post", "/v1/meals"], ["patch", "/v1/meals/{ref}"],
+  ["post", "/v1/meals/{ref}/eaten"], ["post", "/v1/meals/{ref}/skipped"], ["post", "/v1/meals/{ref}/drop"], ["post", "/v1/water"],
 ]
