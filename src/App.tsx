@@ -20,6 +20,7 @@ import { WorkoutPage }       from '@/pages/WorkoutPage'
 import { WorkoutBookPage }   from '@/pages/WorkoutBookPage'
 import { SettingsPage }      from '@/pages/SettingsPage'
 import { ActivityPage }      from '@/pages/ActivityPage'
+import { NutritionPage }     from '@/pages/NutritionPage'
 
 const router = createBrowserRouter([
   /* Public */
@@ -81,6 +82,10 @@ const router = createBrowserRouter([
   {
     path: '/workout/:blockId',
     element: <ProtectedRoute><WorkoutPage /></ProtectedRoute>,
+  },
+  {
+    path: '/nutrition',
+    element: <ProtectedRoute><NutritionPage /></ProtectedRoute>,
   },
   {
     path: '/activity',

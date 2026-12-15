@@ -14,6 +14,7 @@ import { accent } from '@/lib/accent'
 import { Icon } from '@/components/ui/Icon'
 import { BucketsPanel } from '@/components/today/BucketsPanel'
 import { ChangesCard } from '@/components/today/ChangesCard'
+import { NutritionCard } from '@/components/today/NutritionCard'
 
 const ZOMBIE_THRESHOLD = 3
 
@@ -439,6 +440,7 @@ export function NowPage() {
           </div>
 
           <aside className="td-side">
+            <NutritionCard today={today} />
             <ChangesCard />
             <nav className="td-card td-reflect-group" aria-label="Mirrors">
               <Link to="/mirror/evening" className="td-reflect">
