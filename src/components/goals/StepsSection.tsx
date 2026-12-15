@@ -18,7 +18,7 @@ interface StepsSectionProps {
  * milestones with a "by" date, and "later" ideas with none.
  */
 export function StepsSection({ bucketId, goals, color, today }: StepsSectionProps) {
-  const { steps, loading, addStep, setDone, updateStep, dropStep } = useSteps(bucketId)
+  const { steps, loading, notReady, note, addStep, setDone, updateStep, dropStep } = useSteps(bucketId)
   const [title, setTitle] = useState('')
   const [date, setDate] = useState('')
   const [goalId, setGoalId] = useState<string>(goals[0]?.id ?? '')
@@ -32,9 +32,8 @@ export function StepsSection({ bucketId, goals, color, today }: StepsSectionProp
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!title.trim()) return
-    await addStep({ title, targetDate: date || null, goalId: goalId || goals[0]?.id || null })
-    setTitle('')
-    setDate('')
+    const ok = await addStep({ title, targetDate: date || null, goalId: goalId || goals[0]?.id || null })
+    if (ok) { setTitle(''); setDate('') }   // keep what they typed if it didn't save
   }
 
   const row = (s: SubGoal) => {
@@ -96,7 +95,12 @@ export function StepsSection({ bucketId, goals, color, today }: StepsSectionProp
         <span className="steps-sub">Milestones and someday ideas. None of these go on your calendar.</span>
       </div>
 
-      {!loading && g.next.length === 0 && g.later.length === 0 && (
+      {notReady && (
+        <p className="steps-empty">Steps switch on after a quick database update. Nothing is lost in the meantime.</p>
+      )}
+      {note && !notReady && <p className="steps-note" role="status">{note}</p>}
+
+      {!loading && !notReady && g.next.length === 0 && g.later.length === 0 && (
         <p className="steps-empty">Nothing here yet. Add the next milestone, or an idea for later.</p>
       )}
 
@@ -113,7 +117,7 @@ export function StepsSection({ bucketId, goals, color, today }: StepsSectionProp
         </>
       )}
 
-      <form className="steps-add" onSubmit={submit}>
+      {!notReady && <form className="steps-add" onSubmit={submit}>
         <label className="sr-only" htmlFor={`step-title-${bucketId}`}>New step</label>
         <input
           id={`step-title-${bucketId}`}
@@ -140,7 +144,7 @@ export function StepsSection({ bucketId, goals, color, today }: StepsSectionProp
         <button type="submit" className="btn-ghost" disabled={!title.trim()}>
           <Icon name="plus" size={16} /> Add
         </button>
-      </form>
+      </form>}
 
       {g.done.length > 0 && (
         <div className="steps-done">

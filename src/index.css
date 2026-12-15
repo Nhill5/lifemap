@@ -1671,3 +1671,18 @@ nav.seg button.on, .seg button.on, .seg a.on { color: var(--text); background: v
 .evening-head h2 { font-family: var(--font-ui); font-weight: 600; font-size: 26px; }
 .set-input.pr { box-shadow: 0 0 0 2px color-mix(in srgb, var(--fitness) 30%, transparent); }
 .pr-flag { text-transform: none; letter-spacing: 0; border-radius: 5px; font-size: 12px; }
+.steps-note { font-size: 13px; color: var(--warm); padding: 4px 0; }
+
+/* Mirrors group on Today (reachable on phones too) */
+.td-reflect-group { padding: 0; display: flex; flex-direction: column; }
+.td-reflect-group .td-reflect { padding: 0 18px; }
+.td-reflect-group .td-reflect + .td-reflect { border-top: 1px solid var(--line); }
+
+/* 44px touch targets on phones: keep the small visual, widen the hit area */
+@media (max-width: 899px) {
+  .icon-btn { position: relative; }
+  .icon-btn::before { content: ""; position: absolute; inset: -4px; }
+  nav.seg button, .seg button, .seg a { position: relative; }
+  nav.seg button::before, .seg button::before, .seg a::before { content: ""; position: absolute; inset: -4px 0; }
+  .steps-add input, .steps-add select, .steps-add .btn-ghost { height: 44px; }
+}

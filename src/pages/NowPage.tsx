@@ -462,10 +462,16 @@ export function NowPage() {
 
           <aside className="td-side">
             <ChangesCard />
-            <Link to="/mirror/evening" className="td-card td-reflect">
-              <span>Reflect on today</span>
-              <Icon name="chevron-right" size={16} />
-            </Link>
+            <nav className="td-card td-reflect-group" aria-label="Mirrors">
+              <Link to="/mirror/evening" className="td-reflect">
+                <span>Reflect on today</span>
+                <Icon name="chevron-right" size={16} />
+              </Link>
+              <Link to="/mirror/weekly" className="td-reflect">
+                <span>Weekly mirror</span>
+                <Icon name="chevron-right" size={16} />
+              </Link>
+            </nav>
           </aside>
         </div>
       </div>

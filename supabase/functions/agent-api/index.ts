@@ -358,13 +358,17 @@ async function week(ctx: Ctx) {
   }
 }
 
+/** Sub-goal kinds the API exposes. Valid enum values before and after the steps migration. */
+const SUB_GOAL_API_TYPES = ["schedule_it", "track_it"]
+
 async function goals(ctx: Ctx) {
   const [buckets, goalRows, subs, progress, cadence] = await Promise.all([
     own(ctx.uid, "buckets", "id, name, color, state, sort_order").is("archived_at", null).order("sort_order"),
     own(ctx.uid, "chief_goals", "id, bucket_id, title, is_primary, target_value, target_unit, baseline_value, deadline, created_at")
       .eq("status", "active").order("is_primary", { ascending: false }).order("created_at"),
     own(ctx.uid, "sub_goals", "id, bucket_id, chief_goal_id, title, type, cadence_per_week, daily_target, target_unit, recurrence_days, recurrence_time")
-      .eq("status", "active").order("created_at"),
+      // Steps (type 'step') aren't in the API yet; list only the documented kinds.
+      .eq("status", "active").in("type", SUB_GOAL_API_TYPES).order("created_at"),
     own(ctx.uid, "chief_goal_progress", "chief_goal_id, date, value").order("date"),
     cadenceFor(ctx.uid, ctx.today),
   ])
@@ -662,7 +666,8 @@ async function resolveSubGoal(ctx: Ctx, v: unknown, type?: string): Promise<Row>
   if (typeof v !== "string" || !v.trim()) bad("sub_goal must be a sub-goal id or title")
   const s = (v as string).trim()
   let q = own(ctx.uid, "sub_goals", SUB_SNAP).eq("status", "active")
-  if (type) q = q.eq("type", type)
+  // A step must never be resolved here: it would let a block or edit target it.
+  q = type ? q.eq("type", type) : q.in("type", SUB_GOAL_API_TYPES)
   const list = rows<Row & Matchable>(await q)
   if (UUID_RE.test(s)) {
     const hit = list.find(x => x.id === s)

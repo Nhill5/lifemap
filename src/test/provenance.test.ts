@@ -45,4 +45,18 @@ describe('agentMarks', () => {
     ], D)
     expect(m.moved).toEqual([{ id: 'b1', who: 'Muse', fromStart: '14:00', fromEnd: '15:30' }])
   })
+  it('drops a ghost when the moved block is gone, dropped or back in its old spot', () => {
+    const moves = [
+      act([{ table: 'blocks', id: 'gone', before: block({}), after: block({ start_time: '15:00' }) }]),
+      act([{ table: 'blocks', id: 'dropped', before: block({}), after: block({ start_time: '15:00' }) }]),
+      act([{ table: 'blocks', id: 'back', before: block({}), after: block({ start_time: '15:00' }) }]),
+      act([{ table: 'blocks', id: 'live', before: block({}), after: block({ start_time: '15:00' }) }]),
+    ]
+    const now = new Map([
+      ['dropped', { date: D, start_time: '15:00', status: 'dropped' }],
+      ['back', { date: D, start_time: '14:00', status: 'planned' }],
+      ['live', { date: D, start_time: '15:00', status: 'planned' }],
+    ])
+    expect(agentMarks(moves, D, now).moved.map(m => m.id)).toEqual(['live'])
+  })
 })

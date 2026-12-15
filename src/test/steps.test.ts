@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { groupSteps, stepDateLabel, nextSortOrder, type StepLike } from '@/lib/steps'
+import { groupSteps, stepDateLabel, nextSortOrder, stepsNotReady, type StepLike } from '@/lib/steps'
 
 let n = 0
 const step = (p: Partial<StepLike>): StepLike => ({
@@ -51,5 +51,18 @@ describe('nextSortOrder', () => {
   it('appends after the highest order', () => {
     expect(nextSortOrder([{ sort_order: 3 }, { sort_order: 1 }])).toBe(4)
     expect(nextSortOrder([])).toBe(1)
+  })
+})
+
+describe('stepsNotReady', () => {
+  it('recognises the database not knowing the step type yet', () => {
+    expect(stepsNotReady({ code: '22P02', message: 'invalid input value for enum sub_goal_type: "step"' })).toBe(true)
+  })
+  it('recognises the missing step columns', () => {
+    expect(stepsNotReady({ code: 'PGRST204', message: "Could not find the 'target_date' column of 'sub_goals'" })).toBe(true)
+  })
+  it('treats other errors and no error as ready', () => {
+    expect(stepsNotReady({ code: '42501', message: 'permission denied' })).toBe(false)
+    expect(stepsNotReady(null)).toBe(false)
   })
 })

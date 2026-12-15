@@ -1,6 +1,5 @@
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
-import { BackBar } from '@/components/layout/BackBar'
 import { Button } from '@/components/ui/Button'
 import { Eyebrow } from '@/components/ui/Eyebrow'
 import { useWorkoutHistory, type WorkoutSummary } from '@/hooks/useWorkoutHistory'
@@ -72,14 +71,9 @@ export function WorkoutBookPage() {
 
   return (
     <AppShell>
-      <BackBar to="/now" label="Now" />
-
-      <div style={{ marginBottom: 20 }}>
-        <Eyebrow style={{ marginBottom: 6, display: 'block' }}>Workout book</Eyebrow>
-        <h2 style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em' }}>
-          Every session, every routine
-        </h2>
-      </div>
+      <p style={{ fontSize: 15, color: 'var(--text-dim)', marginBottom: 20 }}>
+        Every session, every routine.
+      </p>
 
       <div style={{ marginBottom: 24 }}>
         <Button variant="primary" onClick={() => navigate('/workout')} style={{ width: '100%' }}>

@@ -53,3 +53,11 @@ export function stepDateLabel(targetDate: string, today: string): { text: string
 export function nextSortOrder(steps: { sort_order: number }[]): number {
   return steps.reduce((m, s) => Math.max(m, s.sort_order), 0) + 1
 }
+
+/** True when the database hasn't got the steps update yet (unknown enum value or missing step columns). */
+export function stepsNotReady(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false
+  const msg = error.message ?? ''
+  if (error.code === '22P02' && /sub_goal_type/.test(msg)) return true
+  return /(target_date|done_at|sort_order)/.test(msg) && /(column|schema)/i.test(msg)
+}

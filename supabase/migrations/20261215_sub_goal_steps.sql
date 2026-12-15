@@ -6,7 +6,9 @@
 -- status 'achieved' with done_at set; dropped steps use 'abandoned'.
 --
 -- Additive and backward compatible: existing schedule_it / track_it rows are
--- untouched and every query in the app and the agent API filters by type.
+-- untouched. The app filters sub-goals by type everywhere; the agent API lists
+-- and resolves only schedule_it / track_it (SUB_GOAL_API_TYPES), so deploy that
+-- agent-api version before or with this migration. Steps are not in the API yet.
 -- sub_goals already has RLS (user_id = auth.uid()), which covers steps.
 
 ALTER TYPE public.sub_goal_type ADD VALUE IF NOT EXISTS 'step';

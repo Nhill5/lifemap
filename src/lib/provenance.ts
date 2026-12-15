@@ -15,8 +15,18 @@ export interface MarkAction {
 
 export interface Moved { id: string; who: string; fromStart: string; fromEnd: string | null }
 
-/** `actions` newest first, as the log is read. */
-export function agentMarks(actions: MarkAction[], date: string): { created: Map<string, string>; moved: Moved[] } {
+export interface BlockNow { date: string; start_time: string | null; status: string }
+
+/**
+ * `actions` newest first, as the log is read. When `current` is given (the
+ * moved blocks as they are now), a ghost is drawn only for a block that still
+ * exists, isn't dropped, and hasn't gone back to its old spot.
+ */
+export function agentMarks(
+  actions: MarkAction[],
+  date: string,
+  current?: Map<string, BlockNow>,
+): { created: Map<string, string>; moved: Moved[] } {
   const created = new Map<string, string>()
   const movedById = new Map<string, Moved>()
   for (const a of actions) {
@@ -35,5 +45,13 @@ export function agentMarks(actions: MarkAction[], date: string): { created: Map<
       movedById.set(c.id, { id: c.id, who, fromStart: b.start_time as string, fromEnd: (b.end_time as string | null) ?? null })
     }
   }
-  return { created, moved: [...movedById.values()] }
+  let moved = [...movedById.values()]
+  if (current) {
+    moved = moved.filter(m => {
+      const now = current.get(m.id)
+      if (!now || now.status === 'dropped') return false
+      return !(now.date === date && now.start_time === m.fromStart)
+    })
+  }
+  return { created, moved }
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
-import { nextSortOrder } from '@/lib/steps'
+import { nextSortOrder, stepsNotReady } from '@/lib/steps'
 import type { SubGoal } from '@/types'
 
 export interface NewStep {
@@ -15,6 +15,8 @@ export function useSteps(bucketId: string | undefined) {
   const { user } = useAuth()
   const [steps, setSteps] = useState<SubGoal[]>([])
   const [loading, setLoading] = useState(true)
+  const [notReady, setNotReady] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const refetch = useCallback(() => setTick(t => t + 1), [])
 
@@ -28,17 +30,27 @@ export function useSteps(bucketId: string | undefined) {
       .eq('bucket_id', bucketId)
       .eq('type', 'step')
       .in('status', ['active', 'achieved'])
-      .then(({ data }) => {
+      .then(({ data, error }) => {
         if (cancelled) return
+        setNotReady(stepsNotReady(error))
         setSteps((data ?? []) as SubGoal[])
         setLoading(false)
       })
     return () => { cancelled = true }
   }, [user, bucketId, tick])
 
-  async function addStep(p: NewStep) {
-    if (!user || !bucketId || !p.title.trim()) return
-    await supabase.from('sub_goals').insert({
+  /** After a write: on failure, say so warmly and reload so the list shows the truth. */
+  function settle(error: { code?: string; message?: string } | null, what: string): boolean {
+    if (!error) { setNote(null); return true }
+    if (stepsNotReady(error)) setNotReady(true)
+    setNote(`Couldn’t ${what}. Try again in a moment.`)
+    refetch()
+    return false
+  }
+
+  async function addStep(p: NewStep): Promise<boolean> {
+    if (!user || !bucketId || !p.title.trim()) return false
+    const { error } = await supabase.from('sub_goals').insert({
       user_id: user.id,
       bucket_id: bucketId,
       chief_goal_id: p.goalId,
@@ -50,6 +62,7 @@ export function useSteps(bucketId: string | undefined) {
       status: 'active',
     })
     refetch()
+    return settle(error, 'save that step')
   }
 
   async function setDone(step: SubGoal, done: boolean) {
@@ -57,10 +70,11 @@ export function useSteps(bucketId: string | undefined) {
     setSteps(prev => prev.map(s => s.id === step.id
       ? { ...s, status: done ? 'achieved' : 'active', done_at: done ? new Date().toISOString() : null }
       : s))
-    await supabase.from('sub_goals')
+    const { error } = await supabase.from('sub_goals')
       .update({ status: done ? 'achieved' : 'active', done_at: done ? new Date().toISOString() : null })
       .eq('id', step.id)
     refetch()
+    settle(error, done ? 'tick that off' : 'reopen that step')
   }
 
   async function updateStep(step: SubGoal, p: Partial<NewStep>) {
@@ -68,15 +82,17 @@ export function useSteps(bucketId: string | undefined) {
     if (p.title !== undefined) patch.title = p.title.trim()
     if (p.goalId !== undefined) patch.chief_goal_id = p.goalId
     if (p.targetDate !== undefined) patch.target_date = p.targetDate || null
-    await supabase.from('sub_goals').update(patch).eq('id', step.id)
+    const { error } = await supabase.from('sub_goals').update(patch).eq('id', step.id)
     refetch()
+    settle(error, 'change that step')
   }
 
   async function dropStep(step: SubGoal) {
     setSteps(prev => prev.filter(s => s.id !== step.id))
-    await supabase.from('sub_goals').update({ status: 'abandoned' }).eq('id', step.id)
+    const { error } = await supabase.from('sub_goals').update({ status: 'abandoned' }).eq('id', step.id)
     refetch()
+    settle(error, 'remove that step')
   }
 
-  return { steps, loading, addStep, setDone, updateStep, dropStep, refetch }
+  return { steps, loading, notReady, note, addStep, setDone, updateStep, dropStep, refetch }
 }

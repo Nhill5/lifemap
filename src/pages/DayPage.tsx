@@ -377,7 +377,7 @@ export function DayPage() {
     } finally { setCommitting(false) }
   }
 
-  const marks = useAgentMarks(dateParam, blocksHook.blocks.length)
+  const marks = useAgentMarks(dateParam, blocksHook.blocks.map(b => `${b.id}:${b.start_time}:${b.status}`).join('|'))
   const bucketById = Object.fromEntries(buckets.map(b => [b.id, b]))
   const isLoading = blocksHook.loading || dayPlan.loading
 
