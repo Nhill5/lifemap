@@ -1612,3 +1612,13 @@ nav.seg button.on, .seg button.on, .seg a.on { color: var(--text); background: v
   .act-day { padding: 10px 16px 6px; }
 }
 @media (min-width: 900px) { .act-swipe-undo { display: none; } }
+
+/* Calendar provenance */
+.daycal-ghost {
+  position: absolute; left: 2px; right: 2px; box-sizing: border-box; border-radius: 8px;
+  border: 1.5px dashed var(--line-strong); pointer-events: none; z-index: 0;
+  display: flex; align-items: flex-end; padding: 4px 10px;
+}
+.daycal-ghost span { font-size: 11px; color: var(--text-dim); }
+.daycal-block { z-index: 1; }
+.daycal-agent { position: absolute; right: 30px; top: 5px; font-size: 10px; padding: 0 5px; }

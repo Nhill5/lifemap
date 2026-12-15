@@ -11,6 +11,7 @@ import { useDayPlan } from '@/hooks/useDayPlan'
 import { useProposals } from '@/hooks/useProposals'
 import { useToday, isoOffset } from '@/hooks/useToday'
 import { DayStrip } from '@/components/calendar/DayStrip'
+import { useAgentMarks } from '@/hooks/useAgentMarks'
 import { Icon } from '@/components/ui/Icon'
 import { useClock, timeToMinutes, minutesToTime, formatTime, formatTimeRange, addMinutes } from '@/hooks/useClock'
 import { accent } from '@/lib/accent'
@@ -369,6 +370,7 @@ export function DayPage() {
     } finally { setCommitting(false) }
   }
 
+  const marks = useAgentMarks(dateParam, blocksHook.blocks.length)
   const bucketById = Object.fromEntries(buckets.map(b => [b.id, b]))
   const isLoading = blocksHook.loading || dayPlan.loading
 
@@ -459,6 +461,8 @@ export function DayPage() {
               onMove={(block, startMin) => blocksHook.moveBlock(block, startMin)}
               onResize={(block, endMin) => blocksHook.resizeBlock(block, endMin)}
               onCreateAt={openAddAt}
+              agentCreated={marks.created}
+              ghosts={marks.moved}
             />
             {blocksHook.blocks.length === 0 && fixedDayCount === 0 && (
               <p className="cal-empty">Nothing planned {isToday ? 'today' : 'for this day'}. Tap any time above to put something there.</p>
