@@ -52,7 +52,7 @@ export function RestTimer({ nonce }: { nonce: number }) {
         display: 'flex', alignItems: 'center', gap: 12,
       }}
     >
-      <span style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--text-faint)', fontWeight: 600 }}>
+      <span style={{ fontSize: 13, color: 'var(--text-dim)', fontWeight: 600 }}>
         Rest
       </span>
 

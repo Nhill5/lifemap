@@ -59,7 +59,7 @@ function NameBar({ name, onRename }: { name: string | null; onRename: (n: string
           style={{
             flex: 1, background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)',
             padding: '8px 11px', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', outline: 'none',
-            boxSizing: 'border-box', colorScheme: 'dark',
+            boxSizing: 'border-box',
           }}
           onKeyDown={e => { if (e.key === 'Enter') { onRename(custom); setEditing(false) } }}
         />
@@ -298,7 +298,7 @@ function AddExercise({ onPick }: { onPick: (exerciseId: string) => void }) {
   const inputStyle: CSSProperties = {
     background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)',
     padding: '9px 12px', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', outline: 'none',
-    boxSizing: 'border-box', colorScheme: 'dark',
+    boxSizing: 'border-box',
   }
 
   return (
@@ -346,7 +346,7 @@ function TemplateControls({
   const inputStyle: CSSProperties = {
     background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)',
     padding: '8px 11px', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', outline: 'none',
-    boxSizing: 'border-box', colorScheme: 'dark',
+    boxSizing: 'border-box',
   }
 
   return (
@@ -450,7 +450,7 @@ export function WorkoutPage() {
       <div style={{ marginBottom: 18, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         <div>
           <Eyebrow style={{ marginBottom: 6, display: 'block' }}>{wo.name ? wo.name : 'Workout'}</Eyebrow>
-          <h2 style={{ fontFamily: 'var(--font-voice)', fontSize: 28, fontWeight: 500, letterSpacing: '-0.02em' }}>
+          <h2 style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em' }}>
             {formatDateLabel(wo.date)}
           </h2>
           <div style={{ marginTop: 6 }}>

@@ -76,7 +76,7 @@ export function WorkoutBookPage() {
 
       <div style={{ marginBottom: 20 }}>
         <Eyebrow style={{ marginBottom: 6, display: 'block' }}>Workout book</Eyebrow>
-        <h2 style={{ fontFamily: 'var(--font-voice)', fontSize: 28, fontWeight: 500, letterSpacing: '-0.02em' }}>
+        <h2 style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-0.01em' }}>
           Every session, every routine
         </h2>
       </div>
