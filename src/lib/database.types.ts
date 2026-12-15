@@ -551,6 +551,105 @@ export type Database = {
         }
         Relationships: []
       }
+      meals: {
+        Row: {
+          added_by: string
+          carbs_g: number | null
+          created_at: string
+          date: string
+          eaten_at: string | null
+          fat_g: number | null
+          id: string
+          items: string | null
+          kcal: number | null
+          name: string
+          on_plan: boolean
+          protein_g: number | null
+          status: string
+          time: string | null
+          user_id: string
+        }
+        Insert: {
+          added_by?: string
+          carbs_g?: number | null
+          created_at?: string
+          date: string
+          eaten_at?: string | null
+          fat_g?: number | null
+          id?: string
+          items?: string | null
+          kcal?: number | null
+          name: string
+          on_plan?: boolean
+          protein_g?: number | null
+          status?: string
+          time?: string | null
+          user_id: string
+        }
+        Update: {
+          added_by?: string
+          carbs_g?: number | null
+          created_at?: string
+          date?: string
+          eaten_at?: string | null
+          fat_g?: number | null
+          id?: string
+          items?: string | null
+          kcal?: number | null
+          name?: string
+          on_plan?: boolean
+          protein_g?: number | null
+          status?: string
+          time?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      nutrition_plans: {
+        Row: {
+          bucket_id: string | null
+          carbs_g: number | null
+          created_at: string
+          end_date: string | null
+          fat_g: number | null
+          id: string
+          kcal: number | null
+          name: string
+          protein_g: number | null
+          start_date: string
+          user_id: string
+          water_ml: number | null
+        }
+        Insert: {
+          bucket_id?: string | null
+          carbs_g?: number | null
+          created_at?: string
+          end_date?: string | null
+          fat_g?: number | null
+          id?: string
+          kcal?: number | null
+          name: string
+          protein_g?: number | null
+          start_date: string
+          user_id: string
+          water_ml?: number | null
+        }
+        Update: {
+          bucket_id?: string | null
+          carbs_g?: number | null
+          created_at?: string
+          end_date?: string | null
+          fat_g?: number | null
+          id?: string
+          kcal?: number | null
+          name?: string
+          protein_g?: number | null
+          start_date?: string
+          user_id?: string
+          water_ml?: number | null
+        }
+        Relationships: []
+      }
       sub_goals: {
         Row: {
           bucket_id: string
@@ -948,6 +1047,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      water_logs: {
+        Row: {
+          date: string
+          ml: number
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          date: string
+          ml?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          date?: string
+          ml?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
     }
     Views: {

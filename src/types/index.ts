@@ -292,3 +292,46 @@ export interface AppSettings {
   breathe: boolean
   theme: ThemePref
 }
+
+/* ---- Nutrition ---- */
+export type MealStatus = 'planned' | 'eaten' | 'skipped' | 'dropped'
+
+export interface NutritionPlan {
+  id: string
+  user_id: string
+  name: string
+  start_date: string               // ISO date
+  end_date: string | null          // null = open
+  kcal: number | null
+  protein_g: number | null
+  carbs_g: number | null
+  fat_g: number | null
+  water_ml: number | null
+  bucket_id: string | null
+  created_at: string
+}
+
+export interface Meal {
+  id: string
+  user_id: string
+  date: string                     // ISO date
+  time: string | null              // HH:MM[:SS]; null = anytime
+  name: string
+  items: string | null
+  kcal: number | null
+  protein_g: number | null
+  carbs_g: number | null
+  fat_g: number | null
+  status: MealStatus
+  on_plan: boolean                 // created as planned (vs added already eaten)
+  eaten_at: string | null
+  added_by: string                 // 'you' or the assistant key name
+  created_at: string
+}
+
+export interface WaterLog {
+  user_id: string
+  date: string
+  ml: number
+  updated_at: string
+}
