@@ -34,7 +34,7 @@ export function BucketVessel({ color, pct, pace, label, size = 'md', index = 0 }
 
   return (
     <div className={`vessel vessel-${size}`} role="img" aria-label={label} style={style}>
-      <div className="vessel-water">
+      {fill > 0 && <div className="vessel-water">
         <div className="vessel-bob">
           <div className="vessel-body" />
           <svg className="vessel-wave back" viewBox="0 0 240 20" preserveAspectRatio="none" aria-hidden="true"><path d={WAVE_BACK} /></svg>
@@ -47,7 +47,7 @@ export function BucketVessel({ color, pct, pace, label, size = 'md', index = 0 }
             </>
           )}
         </div>
-      </div>
+      </div>}
       {pace != null && <div className="vessel-pace" style={{ bottom: `${Math.max(0, Math.min(100, pace))}%` }} />}
     </div>
   )
