@@ -1546,3 +1546,38 @@ nav.seg button.on, .seg button.on, .seg a.on { color: var(--text); background: v
 @media (max-width: 899px) {
   [data-theme="light"] .gl-card, [data-theme="light"] .gl-detail { background: var(--surface); }
 }
+
+/* ============ BUCKET PAGE (C4) ============ */
+.eyebrow, .section-label {
+  font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text-dim); font-weight: 600;
+}
+.section-label { margin: 28px 0 12px; font-size: 15px; color: var(--text); }
+.bd-hero {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 24px;
+}
+.bd-hero::before { display: none; }
+.bd-hero.breathe { animation: none; }
+.bd-name .d { box-shadow: none; }
+.bd-state { font-size: 12px; font-weight: 600; text-transform: none; letter-spacing: 0; padding: 2px 9px; border-radius: 6px; }
+.bd-hero-body { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 32px; align-items: start; }
+.bd-hero-info { min-width: 0; }
+.bd-chief-label { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--text-dim); font-weight: 500; margin-bottom: 4px; }
+.bd-chief { font-family: var(--font-ui); font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 16px; }
+.bd-pace .now { font-family: var(--font-mono); font-size: 20px; font-weight: 500; }
+.bd-bar { height: 6px; background: var(--surface-3); }
+.bd-bar i { box-shadow: none; }
+.bd-hero-fill { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.bd-hero-fill .vessel { width: 180px; }
+.bd-hero-pct { display: flex; align-items: center; gap: 10px; }
+.bd-hero-pct > span:first-child { font-family: var(--font-mono); font-size: 34px; font-weight: 500; letter-spacing: -0.03em; }
+.sub-item { border-radius: 12px; }
+.sub-item .kind { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 600; }
+
+@media (max-width: 899px) {
+  .bd-hero { padding: 16px; border: 0; background: var(--surface-2); }
+  [data-theme="light"] .bd-hero { background: var(--surface); }
+  .bd-hero-body { grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .bd-hero-fill { order: -1; flex-direction: row; justify-content: flex-start; }
+  .bd-hero-fill .vessel { width: 92px; }
+  .bd-chief { font-size: 22px; }
+}

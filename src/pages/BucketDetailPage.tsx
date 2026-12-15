@@ -2,6 +2,8 @@ import { useState, type CSSProperties } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { StepsSection } from '@/components/goals/StepsSection'
+import { BucketVessel } from '@/components/ui/BucketVessel'
+import { useBucketFills } from '@/hooks/useBucketFills'
 import { BackBar } from '@/components/layout/BackBar'
 import { Button } from '@/components/ui/Button'
 import { Eyebrow } from '@/components/ui/Eyebrow'
@@ -588,6 +590,8 @@ export function BucketDetailPage() {
 
   const { bucket, chiefGoal, goals, supportingGoals, subGoals, loading } = detail
   const color = bucket ? `var(--${bucket.color})` : 'var(--text-faint)'
+  const { fills } = useBucketFills()
+  const fillRow = fills.find(r => r.bucket.id === id) ?? null
 
   if (loading) {
     return (
@@ -650,7 +654,7 @@ export function BucketDetailPage() {
 
       {/* Chief-goal hero */}
       <div
-        className={`bd-hero reveal ${bucket.state === 'thriving' ? 'breathe' : ''}`}
+        className="bd-hero reveal"
         style={{ '--c': color, '--d': '0.05s' } as CSSProperties}
       >
         <div className="bd-top">
@@ -658,6 +662,8 @@ export function BucketDetailPage() {
           <div className="bd-state">{stateLabel(bucket.state)}</div>
         </div>
 
+        <div className="bd-hero-body">
+        <div className="bd-hero-info">
         {editingChief ? (
           <ChiefGoalEditor
             chiefGoal={chiefGoal}
@@ -667,7 +673,7 @@ export function BucketDetailPage() {
           />
         ) : chiefGoal ? (
           <>
-            <div className="bd-chief-label">Chief goal · the outcome</div>
+            <div className="bd-chief-label">Chief goal</div>
             <div className="bd-chief">{chiefGoal.title}</div>
 
             {/* Outcome needle + pace read */}
@@ -716,6 +722,23 @@ export function BucketDetailPage() {
             </Button>
           </>
         )}
+        </div>
+        {fillRow && (
+          <div className="bd-hero-fill">
+            <BucketVessel
+              size="lg"
+              color={color}
+              pct={fillRow.fill.pct}
+              pace={fillRow.fill.pace}
+              label={`${bucket.name} ${Math.round(fillRow.fill.pct)}% full${fillRow.fill.pace != null ? `, plan ${Math.round(fillRow.fill.pace)}%` : ''}`}
+            />
+            <div className="bd-hero-pct">
+              <span>{Math.round(fillRow.fill.pct)}%</span>
+              <span className={`chip chip-${fillRow.fill.status}`}>{fillRow.fill.statusLabel}</span>
+            </div>
+          </div>
+        )}
+        </div>
       </div>
 
       {/* Also working on — supporting goals beneath the chief (soft cap 3) */}
