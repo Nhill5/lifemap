@@ -29,11 +29,12 @@ const TITLES: Record<string, string> = {
   '/buckets': 'Goals',
   '/workouts': 'Training',
   '/settings': 'Settings',
+  '/activity': 'Activity',
   '/mirror/weekly': 'Weekly mirror',
   '/mirror/evening': 'Evening mirror',
 }
 
-const NARROW_ROUTES = ['/settings', '/mirror', '/onboarding']
+const NARROW_ROUTES = ['/settings', '/mirror', '/onboarding', '/activity']
 
 function todayLabel() {
   return new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -63,6 +64,9 @@ export function AppShell({ children, actions }: AppShellProps) {
             <Icon name={d.icon} size={20} stroke={1.75} />
           </NavLink>
         ))}
+        <NavLink to="/activity" title="Activity" aria-label="Activity" className={pathname.startsWith('/activity') ? 'on' : ''}>
+          <Icon name="history" size={20} stroke={1.75} />
+        </NavLink>
         <NavLink to="/mirror/weekly" title="Weekly mirror" aria-label="Weekly mirror" className={pathname.startsWith('/mirror') ? 'on' : ''}>
           <Icon name="moon" size={20} stroke={1.75} />
         </NavLink>
@@ -85,6 +89,11 @@ export function AppShell({ children, actions }: AppShellProps) {
                   <NavLink to="/day" className={pathname === '/day' ? 'on' : ''}>Day</NavLink>
                   <NavLink to="/week" className={pathname === '/week' ? 'on' : ''}>Week</NavLink>
                 </nav>
+              )}
+              {pathname === '/now' && (
+                <button className="icon-btn" aria-label="Activity" title="Activity" onClick={() => navigate('/activity')}>
+                  <Icon name="history" size={18} />
+                </button>
               )}
               {pathname === '/now' && (
                 <button className="icon-btn" aria-label="Evening mirror" title="Evening mirror" onClick={() => navigate('/mirror/evening')}>

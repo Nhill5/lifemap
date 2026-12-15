@@ -19,7 +19,7 @@ export function ChangesCard({ limit = 4 }: { limit?: number }) {
     <section className="td-card td-changes" aria-labelledby="td-changes-h">
       <div className="td-card-head">
         <h2 id="td-changes-h">What changed</h2>
-        <Link to="/settings">Full history</Link>
+        <Link to="/activity">Full history</Link>
       </div>
       <ul>
         {shown.map(a => {

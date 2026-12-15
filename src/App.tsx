@@ -19,6 +19,7 @@ import { WeeklyMirrorPage }  from '@/pages/WeeklyMirrorPage'
 import { WorkoutPage }       from '@/pages/WorkoutPage'
 import { WorkoutBookPage }   from '@/pages/WorkoutBookPage'
 import { SettingsPage }      from '@/pages/SettingsPage'
+import { ActivityPage }      from '@/pages/ActivityPage'
 
 const router = createBrowserRouter([
   /* Public */
@@ -80,6 +81,10 @@ const router = createBrowserRouter([
   {
     path: '/workout/:blockId',
     element: <ProtectedRoute><WorkoutPage /></ProtectedRoute>,
+  },
+  {
+    path: '/activity',
+    element: <ProtectedRoute><ActivityPage /></ProtectedRoute>,
   },
   {
     path: '/settings',
