@@ -553,3 +553,99 @@ export function stepColumns(
   })
   return { cols }
 }
+
+/* ------------------------------------------------------------------ */
+/*  Nutrition                                                           */
+/* ------------------------------------------------------------------ */
+
+const MACRO_FIELDS = ['kcal', 'protein_g', 'carbs_g', 'fat_g'] as const
+
+function macro(v: unknown, field: string): { v: number | null } | { error: string } {
+  if (v === null) return { v: null }
+  const e = checkNumber(v, field, 0, 20000)
+  return e ? { error: e } : { v: Math.round((v as number) * 10) / 10 }
+}
+
+/**
+ * Body → meal columns. Create (base null): name required, date defaults to
+ * today, planned and on-plan unless `eaten: true` (food already eaten,
+ * off-plan). Edit: only the fields sent.
+ */
+export function mealColumns(
+  b: Record<string, unknown>,
+  base: Record<string, unknown> | null,
+  today: string,
+): { cols: Record<string, unknown> } | { error: string } {
+  const cols: Record<string, unknown> = {}
+  if (b.name !== undefined || !base) {
+    const e = checkText(b.name, 'name', 1, 120)
+    if (e) return { error: e }
+    cols.name = (b.name as string).trim()
+  }
+  if (b.date !== undefined || !base) {
+    const d = b.date ?? today
+    const e = checkDate(d, 'date')
+    if (e) return { error: e }
+    cols.date = d
+  }
+  if (b.time !== undefined || !base) {
+    if (b.time != null) { const e = checkTime(b.time, 'time'); if (e) return { error: e } }
+    cols.time = b.time ?? null
+  }
+  if (b.items !== undefined || !base) {
+    if (b.items != null) { const e = checkText(b.items, 'items', 1, 500); if (e) return { error: e } }
+    cols.items = b.items == null ? null : (b.items as string).trim()
+  }
+  for (const f of MACRO_FIELDS) {
+    if (b[f] === undefined && base) continue
+    const r = macro(b[f] ?? null, f)
+    if ('error' in r) return r
+    cols[f] = r.v
+  }
+  if (!base) {
+    const eaten = b.eaten === true
+    Object.assign(cols, { status: eaten ? 'eaten' : 'planned', on_plan: !eaten, eaten_at: eaten ? new Date().toISOString() : null })
+  }
+  return { cols }
+}
+
+/** Body → diet phase columns (bucket is resolved by the caller). */
+export function planColumns(b: Record<string, unknown>, today: string): { cols: Record<string, unknown> } | { error: string } {
+  const e1 = checkText(b.name, 'name', 1, 80)
+  if (e1) return { error: e1 }
+  const start = b.start_date ?? today
+  const e2 = checkDate(start, 'start_date')
+  if (e2) return { error: e2 }
+  if (b.end_date != null) {
+    const e3 = checkDate(b.end_date, 'end_date')
+    if (e3) return { error: e3 }
+    if ((b.end_date as string) < (start as string)) return { error: 'end_date can’t be before start_date' }
+  }
+  const cols: Record<string, unknown> = { name: (b.name as string).trim(), start_date: start, end_date: b.end_date ?? null }
+  for (const f of [...MACRO_FIELDS, 'water_ml']) {
+    const r = macro(b[f] ?? null, f)
+    if ('error' in r) return r
+    cols[f] = r.v
+  }
+  return { cols }
+}
+
+export const CUP_ML = 240
+
+/** Body → millilitres to add (negative corrects). */
+export function waterDelta(b: Record<string, unknown>): { ml: number } | { error: string } {
+  const field = b.ml !== undefined ? 'ml' : b.cups !== undefined ? 'cups' : null
+  if (!field) return { error: 'send ml or cups' }
+  const e = checkNumber(b[field], field, field === 'ml' ? -5000 : -20, field === 'ml' ? 5000 : 20)
+  if (e) return { error: e }
+  const ml = Math.round((b[field] as number) * (field === 'cups' ? CUP_ML : 1))
+  if (ml === 0) return { error: `${field} must not be 0` }
+  return { ml }
+}
+
+/** Same rule as the app's planForDate (src/lib/nutrition.ts). */
+export function planForDateApi<T extends { start_date: string; end_date: string | null }>(plans: T[], date: string): T | null {
+  return plans
+    .filter(p => p.start_date <= date && (p.end_date == null || date <= p.end_date))
+    .sort((a, b) => b.start_date.localeCompare(a.start_date))[0] ?? null
+}

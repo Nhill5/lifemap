@@ -119,6 +119,9 @@ beforeAll(async () => {
   workoutExerciseIdB = we!.id
 
   await admin.from('workout_sets').insert({ workout_exercise_id: workoutExerciseIdB, set_number: 1, reps: 5, weight: 135, unit: 'lb' })
+  await admin.from('nutrition_plans').insert({ user_id: uidB, name: 'B-plan', start_date: '2026-06-01', kcal: 2000 })
+  await admin.from('meals').insert({ user_id: uidB, date: '2026-06-04', name: 'B-meal', kcal: 500 })
+  await admin.from('water_logs').insert({ user_id: uidB, date: '2026-06-04', ml: 1000 })
   await admin.from('fitbit_tokens').insert({ user_id: uidB, access_token: 'tok_b', refresh_token: 'ref_b', expires_at: new Date(Date.now() + 3_600_000).toISOString() })
   // Seed a token for User A too — to prove even the OWNER can't read tokens via the API
   await admin.from('fitbit_tokens').insert({ user_id: uidA, access_token: 'tok_a', refresh_token: 'ref_a', expires_at: new Date(Date.now() + 3_600_000).toISOString() })
@@ -162,6 +165,7 @@ describe('BOLA — User A cannot access User B data via PostgREST API', () => {
     'day_plans', 'track_logs', 'workouts',
     'fitbit_tokens', 'fitbit_data', 'fitbit_connections', 'journal_entries',
     'events', 'unlocks', 'notifications_log', 'push_subscriptions',
+    'nutrition_plans', 'meals', 'water_logs',
   ]
 
   for (const table of directTables) {

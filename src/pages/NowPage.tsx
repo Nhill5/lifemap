@@ -14,6 +14,7 @@ import { accent } from '@/lib/accent'
 import { Icon } from '@/components/ui/Icon'
 import { BucketsPanel } from '@/components/today/BucketsPanel'
 import { ChangesCard } from '@/components/today/ChangesCard'
+import { NutritionCard } from '@/components/today/NutritionCard'
 
 const ZOMBIE_THRESHOLD = 3
 
@@ -303,35 +304,13 @@ export function NowPage() {
                 )}
 
                 {/* Proposed from your goals: the proposal engine (§9, §25.5) */}
-                {!dayPlan.isCommitted && (proposals.fixedDay.length > 0 || proposals.flexible.length > 0) && (
-                  <section className="td-section reveal" style={{ '--d': '0.08s' } as CSSProperties} aria-label="Suggested from your goals">
+                {!dayPlan.isCommitted && proposals.fixedDay.length > 0 && (
+                  <section className="td-section reveal" style={{ '--d': '0.08s' } as CSSProperties} aria-label="Recurring today">
                     {proposals.fixedDay.length > 0 && (
                       <>
                         <h2 className="td-h2">Recurring today <span>added when you commit</span></h2>
-                        <div className="td-stack" style={{ marginBottom: proposals.flexible.length > 0 ? 20 : 0 }}>
-                          {proposals.fixedDay.map(p => <ProposalCard key={p.subGoalId} proposal={p} />)}
-                        </div>
-                      </>
-                    )}
-                    {proposals.flexible.length > 0 && (
-                      <>
-                        <div className="td-h2-row">
-                          <h2 className="td-h2">Suggested <span>pick what fits</span></h2>
-                          <button
-                            className="link-btn"
-                            onClick={async () => { await proposals.acceptMany(proposals.flexible, today); todayHook.refetch() }}
-                          >
-                            Add all
-                          </button>
-                        </div>
                         <div className="td-stack">
-                          {proposals.flexible.map(p => (
-                            <ProposalCard
-                              key={p.subGoalId}
-                              proposal={p}
-                              onAccept={async () => { await proposals.accept(p, today); todayHook.refetch() }}
-                            />
-                          ))}
+                          {proposals.fixedDay.map(p => <ProposalCard key={p.subGoalId} proposal={p} />)}
                         </div>
                       </>
                     )}
@@ -353,7 +332,7 @@ export function NowPage() {
                 )}
 
                 {/* Morning planning prompt */}
-                {!dayPlan.isCommitted && !heroBlock && triageBlocks.length === 0 && proposals.proposals.length === 0 && untimedToday.length === 0 && (
+                {!dayPlan.isCommitted && !heroBlock && triageBlocks.length === 0 && proposals.fixedDay.length === 0 && untimedToday.length === 0 && (
                   <div className="td-card td-empty reveal" style={{ '--d': '0.1s' } as CSSProperties}>
                     <p>Nothing on the schedule yet. Plan today and commit.</p>
                     <Button variant="primary" onClick={() => navigate('/day')}>Plan today</Button>
@@ -461,6 +440,7 @@ export function NowPage() {
           </div>
 
           <aside className="td-side">
+            <NutritionCard today={today} />
             <ChangesCard />
             <nav className="td-card td-reflect-group" aria-label="Mirrors">
               <Link to="/mirror/evening" className="td-reflect">
