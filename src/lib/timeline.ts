@@ -114,10 +114,20 @@ export function visibleHourRange(
     hi = Math.max(hi, Math.floor(nowMin / 60) + 2)
   }
 
-  lo = Math.max(HOUR_START, lo)
+  // The window normally starts no earlier than HOUR_START, but anything planned
+  // (or "now") before then pulls it back, down to midnight. Otherwise early
+  // blocks would be drawn above the canvas.
+  const earliest = Math.min(
+    HOUR_START,
+    ...spans.map(s => Math.floor(s.startMin / 60)),
+    ...(nowMin !== null ? [Math.floor(nowMin / 60)] : []),
+  )
+  const floor = Math.max(0, earliest)
+
+  lo = Math.max(floor, lo)
   hi = Math.min(HOUR_END, Math.max(hi, lo + 6))
   // Re-clamp lo in case the 6-hour floor pushed hi past HOUR_END.
-  lo = Math.max(HOUR_START, Math.min(lo, hi - 6))
+  lo = Math.max(floor, Math.min(lo, hi - 6))
 
   return { from: lo, to: hi }
 }
