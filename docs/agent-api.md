@@ -134,9 +134,10 @@ These shape your whole plan, so the spec tells assistants to **say what they're 
 | `POST /v1/goals` | `bucket`, `title`, `target_value?`, `baseline_value?`, `target_unit?`, `deadline?`, `make_chief?` | Adds a goal. A bucket's first goal becomes its chief. The suggested limit is 3 per bucket. |
 | `PATCH /v1/goals/{ref}` | any goal field, `make_chief: true` | Edits a goal, or makes it the chief |
 | `POST /v1/goals/{ref}/drop` | — | Abandons it; its sub-goals are unlinked; if it was the chief, the next-oldest goal becomes chief |
-| `POST /v1/sub-goals` | `title`, `goal` or `bucket`, `type?` (`schedule_it` default / `track_it`), `days?`, `time?`, `end_time?` or `duration_min?`, `cadence_per_week?`, `daily_target?`, `target_unit?` | Adds a habit. With `days`, the next **8 weeks** of blocks go on your calendar right away. |
+| `POST /v1/sub-goals` | `title`, `goal` or `bucket`, `type?` (`schedule_it` default / `track_it` / `step`), `days?`, `time?`, `end_time?` or `duration_min?`, `cadence_per_week?`, `daily_target?`, `target_unit?`, `target_date?` | Adds a habit or a step. With `days`, the next **8 weeks** of blocks go on your calendar right away. A `step` is a milestone or someday item with an optional `target_date`; it never goes on the calendar. |
 | `PATCH /v1/sub-goals/{ref}` | the same fields | Edits it; upcoming blocks are rebuilt to match, done ones are kept |
 | `POST /v1/sub-goals/{ref}/drop` | — | Abandons it and clears its upcoming blocks |
+| `POST /v1/sub-goals/{ref}/complete` | — | Ticks off a step. Edit it with `done: false` to reopen it. |
 
 `days` accepts `["mon","wed","fri"]`, `[1,3,5]` (Sunday = 0), `"weekdays"`, `"weekends"` or `"daily"`.
 
