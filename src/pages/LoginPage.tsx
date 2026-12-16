@@ -65,9 +65,9 @@ export function LoginPage() {
     <div style={{ maxWidth: 420, margin: '0 auto', padding: '80px 28px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 32, position: 'relative', zIndex: 1 }}>
       {/* Wordmark */}
       <div style={{ textAlign: 'center' }}>
-        <BrandMark size={44} />
+        <BrandMark size={64} style={{ marginBottom: 18 }} />
         <h1 style={{ fontFamily: 'var(--font-voice)', fontSize: 36, fontWeight: 500, letterSpacing: '-0.02em', marginBottom: 10 }}>
-          LifeMap
+          LifeHub
         </h1>
         <p style={{ color: 'var(--text-dim)', fontSize: 15 }}>A mirror, not a map.</p>
       </div>

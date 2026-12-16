@@ -51,11 +51,11 @@ const TRANSITION = { duration: 0.3, ease: [0.32, 0, 0.18, 1] as const }
 function WelcomeStep({ onStart }: { onStart: () => void }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 20, textAlign: 'center' }}>
-      <BrandMark size={44} />
+      <BrandMark size={64} style={{ marginBottom: 18 }} />
 
       <div>
         <h1 style={{ fontFamily: 'var(--font-voice)', fontSize: 36, fontWeight: 500, letterSpacing: '-0.02em', marginBottom: 10 }}>
-          LifeMap
+          LifeHub
         </h1>
         <VoiceLine>A mirror, not a map.</VoiceLine>
       </div>
@@ -269,7 +269,7 @@ function GoalsStep({ buckets, goals, onUpdateTitle, onUpdateDeadline, onBack, on
           onClick={onSave}
           style={{ flex: 1 }}
         >
-          {saving ? 'Setting up…' : 'Start using LifeMap'}
+          {saving ? 'Setting up…' : 'Start using LifeHub'}
         </Button>
       </div>
     </div>

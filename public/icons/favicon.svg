@@ -1,10 +1,2 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#7C9CFF"/>
-      <stop offset="100%" stop-color="#B49BFF"/>
-    </linearGradient>
-  </defs>
-  <rect width="26" height="26" rx="8" fill="url(#g)"/>
-  <rect x="7" y="7" width="12" height="12" rx="3" fill="#0a0c11"/>
-</svg>
+<!-- LifeHub mark: generated from the geometry in src/components/ui/BrandMark.tsx -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0a0c11"/><g transform="translate(3.2 3.2) scale(0.9)"><line x1="32" y1="32" x2="32.00" y2="12.00" stroke="#7C9CFF" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round"/><line x1="32" y1="32" x2="51.02" y2="25.82" stroke="#E6B450" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round"/><line x1="32" y1="32" x2="43.76" y2="48.18" stroke="#4FD6A0" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round"/><line x1="32" y1="32" x2="20.24" y2="48.18" stroke="#F18FB2" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round"/><line x1="32" y1="32" x2="12.98" y2="25.82" stroke="#B49BFF" stroke-opacity="0.45" stroke-width="2.5" stroke-linecap="round"/><circle cx="32.00" cy="12.00" r="6" fill="#7C9CFF"/><circle cx="51.02" cy="25.82" r="6" fill="#E6B450"/><circle cx="43.76" cy="48.18" r="6" fill="#4FD6A0"/><circle cx="20.24" cy="48.18" r="6" fill="#F18FB2"/><circle cx="12.98" cy="25.82" r="6" fill="#B49BFF"/><circle cx="32" cy="32" r="8.5" fill="#E8E9EC"/></g></svg>

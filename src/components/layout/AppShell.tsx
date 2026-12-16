@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/ui/Icon'
 import { ScreenWrap } from './ScreenWrap'
 import { QuickLog } from '@/components/today/QuickLog'
+import { BrandMark } from '@/components/ui/BrandMark'
 
 /* Primary destinations. Desktop shows them in the left rail; phones show
    them in the bottom tab bar (iOS layout). */
@@ -59,8 +60,8 @@ export function AppShell({ children, actions }: AppShellProps) {
   return (
     <div className={`shell ${narrow ? 'narrow' : ''}`}>
       <nav className="navrail" aria-label="Main">
-        <button className="logo" aria-label="Today" onClick={() => navigate('/now')}>
-          {Array.from({ length: 9 }, (_, i) => <span key={i} />)}
+        <button className="logo" aria-label="LifeHub, go to Today" onClick={() => navigate('/now')}>
+          <BrandMark size={30} />
         </button>
         {DESTS.slice(0, 4).map(d => (
           <NavLink key={d.to} to={d.to} title={d.label} aria-label={d.label} className={d.match(pathname) ? 'on' : ''}>
