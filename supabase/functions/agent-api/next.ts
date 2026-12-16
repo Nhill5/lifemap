@@ -444,13 +444,26 @@ export function deriveRating(value: number, target: number | null): 'hit' | 'clo
 /** How far ahead a recurring sub-goal fills the calendar (src/lib/recurrence.ts). */
 export const RECUR_HORIZON_DAYS = 56
 
-/** The 5 accent slots — a bucket's colour is its identity (src/lib/accent.ts). */
-export const ACCENT_SLOTS = ['school', 'work', 'fitness', 'looks', 'hobby'] as const
+/**
+ * The accent slots: a bucket's colour is its identity (src/lib/accent.ts).
+ * The first five are everyone's; 'teal' is a 6th slot that only accounts with
+ * profiles.max_buckets = 6 get (the database enforces it too).
+ */
+export const ACCENT_SLOTS = ['school', 'work', 'fitness', 'looks', 'hobby', 'teal'] as const
 export type AccentSlot = typeof ACCENT_SLOTS[number]
+
+/** Default bucket allowance; profiles.max_buckets can raise it to 6. */
+export const DEFAULT_MAX_BUCKETS = 5
+
+/** The slots an allowance opens: the first five, plus teal at six (slotsFor in accent.ts). */
+export function slotsFor(maxBuckets: number): readonly AccentSlot[] {
+  return ACCENT_SLOTS.slice(0, Math.max(5, Math.min(6, maxBuckets)))
+}
 
 /** Name offered when a bucket claims a slot (DEFAULT_BUCKET_NAMES). */
 export const DEFAULT_BUCKET_NAMES: Record<AccentSlot, string> = {
   school: 'School', work: 'Work', fitness: 'Physical Fitness', looks: 'Looks', hobby: 'Hobby',
+  teal: 'New bucket',
 }
 
 /**
@@ -502,8 +515,8 @@ export function parseDays(input: unknown): number[] | string {
 }
 
 /** The slot a new bucket gets: the one asked for if free, else the first free one (useBucketAdmin.createBucket). */
-export function pickSlot(requested: string | null | undefined, used: string[]): AccentSlot | null {
-  const free = ACCENT_SLOTS.filter(s => !used.includes(s))
+export function pickSlot(requested: string | null | undefined, used: string[], maxBuckets = DEFAULT_MAX_BUCKETS): AccentSlot | null {
+  const free = slotsFor(maxBuckets).filter(s => !used.includes(s))
   if (requested && (free as readonly string[]).includes(requested)) return requested as AccentSlot
   return free[0] ?? null
 }

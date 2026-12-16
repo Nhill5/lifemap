@@ -182,11 +182,11 @@ export function openapi(serverUrl: string): Obj {
           { body: obj({ body: { type: "string", minLength: 1, maxLength: 5000 }, date: DATE, scope: { type: "string", enum: ["day", "week"], default: "day" } }, ["body"]), example: { body: "Felt focused after the morning walk." } }),
       },
       "/v1/buckets": write("post", "addBucket", "Create a bucket",
-        "Create a life area. A life holds at most 5 buckets, each with its own colour slot; asking for a taken slot uses the first free one. Optionally give its first goal, which becomes the chief goal. 409 when all 5 exist.",
+        "Create a life area. A life holds at most 5 buckets (6 on accounts allowed a sixth, which opens the teal slot), each with its own colour slot; asking for a taken slot uses the first free one. Optionally give its first goal, which becomes the chief goal. 409 when the account is full.",
         {
           body: obj({
             name: { type: "string", minLength: 1, maxLength: 60 },
-            slot: { type: "string", enum: ["school", "work", "fitness", "looks", "hobby"], description: "Colour slot; defaults to the first free one." },
+            slot: { type: "string", enum: ["school", "work", "fitness", "looks", "hobby", "teal"], description: "Colour slot; defaults to the first free one." },
             goal: obj({
             title: { type: "string", minLength: 1, maxLength: 120 },
             target_value: { type: ["number", "null"] }, baseline_value: { type: ["number", "null"] },
