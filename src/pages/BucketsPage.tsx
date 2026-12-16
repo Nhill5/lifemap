@@ -223,7 +223,9 @@ export function BucketsPage() {
             <BucketComposer freeSlots={admin.freeSlots} onCreate={create} onCancel={() => setComposing(false)} />
           )}
           {!admin.canAdd && fills.length >= 5 && (
-            <p className="gl-cap">Five buckets is the ceiling. Retire one to make room.</p>
+            <p className="gl-cap">
+              {fills.length >= 6 ? 'Six buckets is your ceiling.' : 'Five buckets is the ceiling.'} Retire one to make room.
+            </p>
           )}
 
           {sel && (

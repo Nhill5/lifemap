@@ -490,6 +490,7 @@ export type Database = {
           accountability_dial: Database["public"]["Enums"]["accountability_dial"]
           created_at: string
           id: string
+          max_buckets: number
           notification_windows: Json | null
           onboarding_state: Database["public"]["Enums"]["onboarding_state"]
           quiet_hours: Json | null
@@ -502,6 +503,7 @@ export type Database = {
           accountability_dial?: Database["public"]["Enums"]["accountability_dial"]
           created_at?: string
           id: string
+          max_buckets?: number
           notification_windows?: Json | null
           onboarding_state?: Database["public"]["Enums"]["onboarding_state"]
           quiet_hours?: Json | null
@@ -514,6 +516,7 @@ export type Database = {
           accountability_dial?: Database["public"]["Enums"]["accountability_dial"]
           created_at?: string
           id?: string
+          max_buckets?: number
           notification_windows?: Json | null
           onboarding_state?: Database["public"]["Enums"]["onboarding_state"]
           quiet_hours?: Json | null
@@ -1110,7 +1113,7 @@ export type Database = {
       }
     }
     Enums: {
-      accent_slot: "school" | "work" | "fitness" | "looks" | "hobby"
+      accent_slot: "school" | "work" | "fitness" | "looks" | "hobby" | "teal"
       accountability_dial: "gentle" | "balanced" | "drill"
       block_source: "sub_goal" | "task" | "external"
       block_status: "planned" | "done" | "missed" | "moved" | "dropped"
@@ -1253,7 +1256,7 @@ export type Enums<
 export const Constants = {
   public: {
     Enums: {
-      accent_slot: ["school", "work", "fitness", "looks", "hobby"],
+      accent_slot: ["school", "work", "fitness", "looks", "hobby", "teal"],
       accountability_dial: ["gentle", "balanced", "drill"],
       block_source: ["sub_goal", "task", "external"],
       block_status: ["planned", "done", "missed", "moved", "dropped"],

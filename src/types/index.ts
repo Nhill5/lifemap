@@ -16,8 +16,9 @@ export type EventType    = 'task' | 'subgoal' | 'milestone' | 'chief_goal' | 'un
 export type AccountabilityDial = 'gentle' | 'balanced' | 'drill'
 export type JournalScope = 'day' | 'week'
 
-/* ---- 5 canonical accent slot names (§21 palette) ---- */
-export type AccentSlot = 'school' | 'work' | 'fitness' | 'looks' | 'hobby'
+/* ---- Accent slot names (§21 palette): the canonical 5, plus 'teal', an
+   optional 6th slot for accounts whose profile allows six buckets ---- */
+export type AccentSlot = 'school' | 'work' | 'fitness' | 'looks' | 'hobby' | 'teal'
 
 /* ---- Identity & settings ---- */
 export interface Profile {

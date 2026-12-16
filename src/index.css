@@ -35,6 +35,7 @@
   --fitness: #4FD6A0;
   --looks:   #F18FB2;
   --hobby:   #B49BFF;
+  --teal:    #4CC9E0;   /* optional 6th slot */
 
   /* Warm: gentle / recovery moments (never red) */
   --warm: #E6A878;
@@ -102,6 +103,7 @@
   --fitness: #1F9D6B;
   --looks:   #D2507F;
   --hobby:   #7C5CE0;
+  --teal:    #1593AB;
 
   --warm: #B8693A;
 

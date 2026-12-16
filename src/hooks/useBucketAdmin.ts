@@ -3,11 +3,12 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import { useToday } from '@/hooks/useToday'
 import { clearFutureOccurrences } from '@/lib/recurrence'
-import { ACCENT_SLOTS } from '@/lib/accent'
+import { slotsFor } from '@/lib/accent'
 import type { AccentSlot, Bucket } from '@/types'
 
-/** Hard ceiling (§18): a life fits in five buckets, never more. Also the number
- *  of accent slots — a bucket's slot is its identity, so they run out together. */
+/** Default ceiling (§18): a life fits in five buckets. An admin can raise one
+ *  account to six (profiles.max_buckets), which opens the teal slot. A bucket's
+ *  slot is its identity, so buckets and slots run out together. */
 export const BUCKET_CEILING = 5
 
 export interface BucketAdmin {
@@ -31,6 +32,7 @@ export function useBucketAdmin(): BucketAdmin {
   const today = useToday()
 
   const [buckets, setBuckets] = useState<Bucket[]>([])
+  const [maxBuckets, setMaxBuckets] = useState(BUCKET_CEILING)
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
   const refetch = useCallback(() => setTick(t => t + 1), [])
@@ -41,14 +43,18 @@ export function useBucketAdmin(): BucketAdmin {
     setLoading(true)
 
     ;(async () => {
-      const { data } = await supabase
-        .from('buckets')
-        .select('*')
-        .eq('user_id', user.id)
-        .is('archived_at', null)
-        .order('sort_order')
+      const [{ data }, { data: profile }] = await Promise.all([
+        supabase
+          .from('buckets')
+          .select('*')
+          .eq('user_id', user.id)
+          .is('archived_at', null)
+          .order('sort_order'),
+        supabase.from('profiles').select('max_buckets').eq('id', user.id).maybeSingle(),
+      ])
       if (cancelled) return
       setBuckets((data as Bucket[]) ?? [])
+      setMaxBuckets(profile?.max_buckets ?? BUCKET_CEILING)
       setLoading(false)
     })()
 
@@ -56,8 +62,8 @@ export function useBucketAdmin(): BucketAdmin {
   }, [user, tick])
 
   const usedSlots = new Set(buckets.map(b => b.color))
-  const freeSlots = ACCENT_SLOTS.filter(s => !usedSlots.has(s))
-  const canAdd = buckets.length < BUCKET_CEILING && freeSlots.length > 0
+  const freeSlots = slotsFor(maxBuckets).filter(s => !usedSlots.has(s))
+  const canAdd = buckets.length < maxBuckets && freeSlots.length > 0
 
   async function createBucket(name: string, slot?: AccentSlot): Promise<Bucket | null> {
     if (!user || !canAdd) return null
