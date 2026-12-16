@@ -1103,6 +1103,7 @@ export type Database = {
         Args: { p_id: string }
         Returns: string
       }
+      delete_my_account: { Args: never; Returns: undefined }
       set_primary_chief_goal: {
         Args: { p_goal_id: string }
         Returns: undefined

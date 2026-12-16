@@ -6,6 +6,7 @@ import { useSettings } from '@/contexts/SettingsContext'
 import { useFitbit } from '@/hooks/useFitbit'
 import { useNotifications } from '@/hooks/useNotifications'
 import { useApiKeys } from '@/hooks/useApiKeys'
+import { useAccountData } from '@/hooks/useAccountData'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabase } from '@/lib/supabase'
 import { NOTIFICATION_TYPES, DAILY_BUDGET } from '@/lib/notifications'
@@ -244,6 +245,9 @@ export function SettingsPage() {
         </div>
 
         <ConnectedAssistants />
+
+        {/* Export everything / delete everything (§22b) */}
+        <YourData />
         <Link to="/activity" style={{ ...cardStyle, display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: 'var(--text)', textDecoration: 'none', minHeight: 44 }}>
           <span style={labelStyle as CSSProperties}>Assistant activity</span>
           <span style={{ color: 'var(--text-dim)', fontSize: 14 }}>Open ›</span>
@@ -329,6 +333,66 @@ function timeAgo(iso: string): string {
 
 function shortDate(iso: string): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+}
+
+/**
+ * Your data: export it all as JSON, or delete the account. Deleting asks you
+ * to type DELETE first, because there is no undo.
+ */
+function YourData() {
+  const data = useAccountData()
+  const [confirming, setConfirming] = useState(false)
+  const [typed, setTyped] = useState('')
+
+  return (
+    <div style={cardStyle}>
+      <div style={labelStyle}>Your data</div>
+      <p style={{ fontSize: 13.5, color: 'var(--text-dim)', marginBottom: 14, lineHeight: 1.5 }}>
+        It's yours. Never sold, never used to train AI. Take a full copy any time, or delete it for good.
+      </p>
+      {data.error && <p style={{ fontSize: 13, color: 'var(--warm)', marginBottom: 10 }}>{data.error}</p>}
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Button onClick={data.exportAll} disabled={data.exporting}>
+          {data.exporting ? 'Preparing…' : 'Export my data (JSON)'}
+        </Button>
+        {!confirming && (
+          <Button onClick={() => setConfirming(true)} style={{ color: 'var(--warm)' }}>
+            Delete my account
+          </Button>
+        )}
+      </div>
+
+      {confirming && (
+        <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--line)' }}>
+          <p style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 10 }}>
+            This deletes your account and everything in it: buckets, goals, days, workouts, journal.
+            There's no undo. Export first if you want a copy. Type <strong>DELETE</strong> to confirm.
+          </p>
+          <div style={{ display: 'flex', gap: 8, maxWidth: 360 }}>
+            <input
+              value={typed} onChange={e => setTyped(e.target.value)} placeholder="DELETE"
+              aria-label="Type DELETE to confirm"
+              style={{ flex: 1, background: 'var(--bg)', border: '1px solid var(--line)', borderRadius: 'var(--r-sm)', padding: '9px 12px', color: 'var(--text)', fontSize: 14, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }}
+            />
+            <Button
+              onClick={data.deleteAccount}
+              disabled={typed !== 'DELETE' || data.deleting}
+              style={{ color: 'var(--warm)', borderColor: 'var(--warm)' }}
+            >
+              {data.deleting ? 'Deleting…' : 'Delete forever'}
+            </Button>
+          </div>
+          <button
+            onClick={() => { setConfirming(false); setTyped('') }}
+            style={{ background: 'none', border: 'none', color: 'var(--text-faint)', fontSize: 13, marginTop: 10, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}
+          >
+            Keep my account
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function ConnectedAssistants() {
