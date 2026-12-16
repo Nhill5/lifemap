@@ -13,6 +13,8 @@ import { useConsistency } from '@/hooks/useConsistency'
 import { useBucketAdmin } from '@/hooks/useBucketAdmin'
 import { accent, DEFAULT_BUCKET_NAMES } from '@/lib/accent'
 import type { AccentSlot } from '@/types'
+import { useUnlocks } from '@/contexts/UnlocksContext'
+import { ruleFor } from '@/lib/unlocks'
 
 /** Inline composer for a new bucket: a name and which accent slot it claims. */
 function BucketComposer({
@@ -142,6 +144,7 @@ export function BucketsPage() {
   const { fills, loading, refetch } = useBucketFills()
   const { byBucket, firstMonday } = useBucketWeeks(12)
   const { result } = useConsistency()
+  const unlocks = useUnlocks()
   const admin = useBucketAdmin()
   const [composing, setComposing] = useState(false)
   const [params, setParams] = useSearchParams()
@@ -160,10 +163,18 @@ export function BucketsPage() {
   return (
     <AppShell
       actions={result && (
-        <div className="gpa-pill" title="Rolling 14-day consistency: what you committed to, parked buckets aside">
-          <span className="n">{result.lifeGpa != null ? result.lifeGpa.toFixed(1) : '—'}</span>
-          <span className="l">Life GPA</span>
-        </div>
+        // Life GPA is earned (§8): until then the pill counts down instead.
+        unlocks.loaded && !unlocks.has('life_gpa') ? (
+          <div className="gpa-pill" title={ruleFor('life_gpa')?.lockedLine}>
+            <span className="n">{unlocks.daysToGo('life_gpa')}</span>
+            <span className="l">days to Life GPA</span>
+          </div>
+        ) : (
+          <div className="gpa-pill" title="Rolling 14-day consistency: what you committed to, parked buckets aside">
+            <span className="n">{result.lifeGpa != null ? result.lifeGpa.toFixed(1) : '—'}</span>
+            <span className="l">Life GPA</span>
+          </div>
+        )
       )}
     >
       {loading && fills.length === 0 ? (

@@ -9,6 +9,7 @@ import { useBuckets } from '@/hooks/useBuckets'
 import { useBlocks, type RichBlock, type EditBlockParams } from '@/hooks/useBlocks'
 import { useDayPlan } from '@/hooks/useDayPlan'
 import { useProposals } from '@/hooks/useProposals'
+import { useUnlocks } from '@/contexts/UnlocksContext'
 import { useToday, isoOffset } from '@/hooks/useToday'
 import { DayStrip } from '@/components/calendar/DayStrip'
 import { useAgentMarks } from '@/hooks/useAgentMarks'
@@ -281,6 +282,7 @@ export function DayPage() {
   const buckets = useBuckets()
 
   const [committing, setCommitting] = useState(false)
+  const unlocks = useUnlocks()
 
   /* The sheet is the one place actions live — a timeline block is too small to
      hold them, and hiding them behind hover/expand is what made this opaque. */
@@ -374,6 +376,7 @@ export function DayPage() {
       await proposals.materializeFixedDay(dateParam)
       blocksHook.refetch()
       await dayPlan.commit()
+      unlocks.refresh()   // a commit may be the one that earns Week zoom (§8)
     } finally { setCommitting(false) }
   }
 

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { Icon } from '@/components/ui/Icon'
 import { Eyebrow } from '@/components/ui/Eyebrow'
+import { Button } from '@/components/ui/Button'
 import { WeekGrid } from '@/components/week/WeekGrid'
 import { useBuckets } from '@/hooks/useBuckets'
 import { useToday, isoOffset } from '@/hooks/useToday'
@@ -10,6 +11,8 @@ import { useClock, timeToMinutes, minutesToTime } from '@/hooks/useClock'
 import { accent } from '@/lib/accent'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
+import { useUnlocks } from '@/contexts/UnlocksContext'
+import { ruleFor } from '@/lib/unlocks'
 import type { Block, DayPlan, Bucket } from '@/types'
 import type { RichBlock } from '@/hooks/useBlocks'
 import type { AccentSlot } from '@/types'
@@ -106,7 +109,36 @@ type BucketRef = { id: string; name: string; color: string } | null
 type TaskRow = { id: string; bucket_id: string | null; rollover_count: number; is_major: boolean; buckets: BucketRef }
 type SubGoalRef = { bucket_id: string | null; buckets: BucketRef } | null
 
+/**
+ * Week zoom is earned (§8). Until then the page shows how close you are,
+ * calmly, and points you back to the Day, where the commits that unlock it happen.
+ */
 export function WeekPage() {
+  const unlocks = useUnlocks()
+  // Treat as open while loading so an unlocked user never sees a flash of the lock.
+  if (!unlocks.loaded || unlocks.has('week_zoom')) return <WeekView />
+  return <WeekLocked daysToGo={unlocks.daysToGo('week_zoom')} />
+}
+
+function WeekLocked({ daysToGo }: { daysToGo: number }) {
+  const navigate = useNavigate()
+  return (
+    <AppShell>
+      <div className="td-card" style={{ padding: '28px 24px', textAlign: 'center', maxWidth: 460, margin: '40px auto' }}>
+        <div style={{ color: 'var(--text-faint)', marginBottom: 12 }}><Icon name="calendar" size={28} /></div>
+        <p style={{ fontFamily: 'var(--font-voice)', fontSize: 20, lineHeight: 1.35, marginBottom: 8 }}>
+          {daysToGo} committed day{daysToGo === 1 ? '' : 's'} to go.
+        </p>
+        <p style={{ fontSize: 14, color: 'var(--text-dim)', marginBottom: 18, lineHeight: 1.5 }}>
+          {ruleFor('week_zoom')?.lockedLine}
+        </p>
+        <Button variant="primary" onClick={() => navigate('/day')}>Plan today →</Button>
+      </div>
+    </AppShell>
+  )
+}
+
+function WeekView() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const today = useToday()
