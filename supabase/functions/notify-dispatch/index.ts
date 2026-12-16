@@ -26,7 +26,7 @@ const DAILY_BUDGET = 4
 // interval so a missed/late tick is forgiven; dedupe keeps it once/day.
 const MATCH_WINDOW_MIN = 30
 
-// LifeMap voice: short, second-person, present. Firm at the kickoff, gentle at night.
+// LifeHub voice: short, second-person, present. Firm at the kickoff, gentle at night.
 const MESSAGES = {
   morning_kickoff: { title: "Plan today", body: "Two minutes to set the day. Commit a plan and the rest gets easier.", url: "/now" },
   evening_mirror: { title: "Reflect on today", body: "30 seconds — one honest line about how today went.", url: "/mirror/evening" },

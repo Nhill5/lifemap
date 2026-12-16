@@ -1,5 +1,5 @@
 -- ============================================================================
--- LifeMap -- delete ONE account and all of its data, by email.
+-- LifeHub -- delete ONE account and all of its data, by email.
 --
 -- Edit the email on the line marked <<< EDIT, then run in:
 --   Supabase dashboard -> SQL Editor (project icbqwrlndzuflnasffbl)

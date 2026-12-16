@@ -1,5 +1,5 @@
 -- ============================================================================
--- LifeMap — wipe one user's data, KEEP their login
+-- LifeHub — wipe one user's data, KEEP their login
 -- Target: niccosphill@gmail.com
 --
 -- Result: auth user + profile row survive (same password, same email);

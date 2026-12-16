@@ -1,5 +1,5 @@
 /* ============================================================
-   LifeMap — domain types (mirrors §19 data model exactly)
+   LifeHub — domain types (mirrors §19 data model exactly)
    These become Supabase row types when the client is wired in PR #2.
    ============================================================ */
 

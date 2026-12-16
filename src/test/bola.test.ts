@@ -33,8 +33,8 @@ const admin = createClient(URL, SVC, {
 })
 
 const TS       = Date.now()
-const EMAIL_A  = `bola-a-${TS}@test.lifemap.local`
-const EMAIL_B  = `bola-b-${TS}@test.lifemap.local`
+const EMAIL_A  = `bola-a-${TS}@test.lifehub.local`
+const EMAIL_B  = `bola-b-${TS}@test.lifehub.local`
 const PASSWORD = `BolaTest-${TS}!`
 
 let uidA: string

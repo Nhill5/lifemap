@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-LifeMap: a dark-mode-default productivity PWA ("mirror, not map"). React 18 + Vite + TypeScript + Tailwind + Framer Motion on the front end; Supabase (Postgres, Auth, Edge Functions, pg_cron) on the back end; deployed to Vercel as a static SPA (`vercel.json` rewrites everything to `index.html`). The stack is fixed: don't swap in other libraries. In particular there is no canvas library: "zoom" between Now / Day / Week / Buckets is done with Framer Motion transitions between React screens.
+LifeHub: a dark-mode-default productivity PWA ("mirror, not map"). React 18 + Vite + TypeScript + Tailwind + Framer Motion on the front end; Supabase (Postgres, Auth, Edge Functions, pg_cron) on the back end; deployed to Vercel as a static SPA (`vercel.json` rewrites everything to `index.html`). The stack is fixed: don't swap in other libraries. In particular there is no canvas library: "zoom" between Now / Day / Week / Buckets is done with Framer Motion transitions between React screens.
 
 Product source of truth: `Productivity/uploads/spec_file-1780531294645.md`. Code comments cite its sections (e.g. "§19 data model", "§21 palette", "§24 security", "§25 dogfood feedback"). `Productivity/lifemap/*.jsx` and `Productivity/screenshots/` are the original design prototype. They are reference only and are not part of the build. `.claude/CLAUDE-CODE-HANDOFF.md` is the original Phase-1 build brief.
 
@@ -43,7 +43,7 @@ There's no lint script. Tests live only in `src/test/**/*.test.ts` (node environ
 
 ## Agent API (`supabase/functions/agent-api/`)
 
-A REST API that lets assistants such as Muse read and change a user's LifeMap with a personal `lm_live_` key from Settings → Connected assistants. User-facing docs are in `docs/agent-api.md`; the public spec is served at `GET /v1/openapi.json`.
+A REST API that lets assistants such as Muse read and change a user's LifeHub with a personal `lm_live_` key from Settings → Connected assistants. User-facing docs are in `docs/agent-api.md`; the public spec is served at `GET /v1/openapi.json`.
 
 - **Files:** `index.ts` (auth, routes, endpoints), `next.ts` (pure logic: now/next, name matching, validation, ports of `consistency`/`pace`), `openapi.ts` (the spec). `next.ts` and `openapi.ts` contain no Deno APIs, so vitest imports them directly.
 - **Tenant isolation is the main risk.** The function runs on the service-role client, which bypasses RLS:

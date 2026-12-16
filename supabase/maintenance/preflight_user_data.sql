@@ -1,5 +1,5 @@
 -- ============================================================================
--- LifeMap — PRE-FLIGHT (read-only). Run this BEFORE reset_user_data.sql.
+-- LifeHub — PRE-FLIGHT (read-only). Run this BEFORE reset_user_data.sql.
 -- Shows what the reset would delete. Deletes nothing.
 -- Workout data is listed separately as PRESERVED.
 -- ============================================================================

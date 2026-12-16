@@ -1,6 +1,6 @@
-# LifeMap Agent API
+# LifeHub Agent API
 
-Let an AI assistant (Meta's Muse, Claude, or anything that can call a REST API) read your LifeMap and, if you allow it, make changes: move a block, finish a to-do, log a workout.
+Let an AI assistant (Meta's Muse, Claude, or anything that can call a REST API) read your LifeHub and, if you allow it, make changes: move a block, finish a to-do, log a workout.
 
 - **Base URL:** `https://icbqwrlndzuflnasffbl.supabase.co/functions/v1/agent-api`
 - **OpenAPI spec (no key needed):** `<base>/v1/openapi.json`. Point an assistant here and it learns everything below.
@@ -8,7 +8,7 @@ Let an AI assistant (Meta's Muse, Claude, or anything that can call a REST API) 
 
 ## Keys
 
-Create keys in **LifeMap → Settings → Connected assistants**.
+Create keys in **LifeHub → Settings → Connected assistants**.
 
 | | Read-only (default) | With "Allow changes" |
 |---|---|---|
@@ -17,7 +17,7 @@ Create keys in **LifeMap → Settings → Connected assistants**.
 
 - **The key is shown once.** Copy it straight into the assistant's credential prompt, never into a chat.
 - **Revoking is immediate and permanent.** The next request with that key gets 401.
-- LifeMap stores only a hash of the key. The key list shows each key's prefix and when it was last used.
+- LifeHub stores only a hash of the key. The key list shows each key's prefix and when it was last used.
 
 ## Responses
 
@@ -191,9 +191,9 @@ Try asking Muse:
 
 Meta's help pages describe custom connectors like this: you ask Muse to create one for a service that isn't in its list. Muse builds it from the service's API information and keeps the credential in its *Secure Credentials Store*. **Meta doesn't review custom connectors**, so only connect services you trust; you're connecting your own here.
 
-1. **Create a key.** In LifeMap, go to Settings → Connected assistants and create a key named "Muse". Start read-only, with "Allow changes" off. Copy it.
+1. **Create a key.** In LifeHub, go to Settings → Connected assistants and create a key named "Muse". Start read-only, with "Allow changes" off. Copy it.
 2. **Ask Muse.** Something like:
-   > Create a custom connector for LifeMap, my planner. Its OpenAPI spec is at https://icbqwrlndzuflnasffbl.supabase.co/functions/v1/agent-api/v1/openapi.json and it uses a Bearer token.
+   > Create a custom connector for LifeHub, my planner. Its OpenAPI spec is at https://icbqwrlndzuflnasffbl.supabase.co/functions/v1/agent-api/v1/openapi.json and it uses a Bearer token.
 3. **Give Muse the key only when it asks for the credential,** in its credential prompt. Don't type it into the conversation.
 4. **Try it:**
    - "What should I be doing right now?"
@@ -205,7 +205,7 @@ Meta's help pages describe custom connectors like this: you ask Muse to create o
    - "Add a to-do to call the bank tomorrow"
 6. **To disconnect:** revoke the key in Settings. Muse loses access immediately.
 
-Menu names in Muse may differ from these steps. If Muse asks for something this API doesn't offer (OAuth, MCP, a manifest), the API itself is still fine: tell the LifeMap maintainer rather than working around it.
+Menu names in Muse may differ from these steps. If Muse asks for something this API doesn't offer (OAuth, MCP, a manifest), the API itself is still fine: tell the LifeHub maintainer rather than working around it.
 
 ## Other assistants
 

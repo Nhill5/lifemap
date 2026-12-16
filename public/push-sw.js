@@ -1,14 +1,14 @@
 /* Web Push handlers, imported into the generated Workbox service worker
-   via workbox.importScripts (vite.config.ts). Keeps the LifeMap voice. */
+   via workbox.importScripts (vite.config.ts). Keeps the LifeHub voice. */
 self.addEventListener('push', (event) => {
   let data = {}
   try { data = event.data ? event.data.json() : {} } catch (_e) { data = {} }
-  const title = data.title || 'LifeMap'
+  const title = data.title || 'LifeHub'
   const options = {
     body: data.body || '',
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
-    tag: data.tag || 'lifemap',
+    tag: data.tag || 'lifehub',
     data: { url: data.url || '/now' },
   }
   event.waitUntil(self.registration.showNotification(title, options))

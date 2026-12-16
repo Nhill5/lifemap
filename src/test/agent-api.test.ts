@@ -55,7 +55,7 @@ async function call(key: string, method: string, path: string, body?: unknown) {
 }
 
 async function seed(u: User, label: string) {
-  const { data: user, error } = await admin.auth.admin.createUser({ email: `agent-${label}-${TS}@test.lifemap.local`, password: PASSWORD, email_confirm: true })
+  const { data: user, error } = await admin.auth.admin.createUser({ email: `agent-${label}-${TS}@test.lifehub.local`, password: PASSWORD, email_confirm: true })
   if (error) throw new Error(`createUser ${label}: ${error.message}`)
   u.id = user.user!.id
   u.email = user.user!.email!

@@ -13,8 +13,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'icons/*.svg', 'icons/*.png'],
       manifest: {
-        name: 'LifeMap',
-        short_name: 'LifeMap',
+        name: 'LifeHub',
+        short_name: 'LifeHub',
         description: 'A behavioral feedback tool — mirror, not map.',
         theme_color: '#0a0c11',
         background_color: '#0a0c11',

@@ -1,5 +1,5 @@
 // The agent API: lets an assistant (Muse, Claude, anything that speaks REST)
-// read LifeMap with a personal key from Settings → Connected assistants.
+// read LifeHub with a personal key from Settings → Connected assistants.
 //
 //   GET   /v1/me | today | next | week | goals | tasks | metrics | journal
 //   POST  /v1/blocks · /v1/tasks · /v1/track · /v1/journal · /v1/workouts
@@ -1309,7 +1309,7 @@ async function createGoal(ctx: Ctx) {
 
   const count = existing.length + 1
   const summary = `Added the goal "${goal.title}" to ${bucket.name}${goal.is_primary ? " as its chief goal" : ""}.` +
-    (count > 3 ? ` That's ${count} goals in ${bucket.name} — LifeMap suggests 3 at most.` : "")
+    (count > 3 ? ` That's ${count} goals in ${bucket.name} — LifeHub suggests 3 at most.` : "")
   const action_id = await record(ctx, { summary, table: "chief_goals", id: goal.id, changes, undoable: true })
   return { summary, data: { goal }, action_id }
 }
@@ -1783,7 +1783,7 @@ Deno.serve(async (req: Request) => {
   if (req.method === "GET" && (path === "/v1/openapi.json" || path === "/v1")) {
     const base = `${SUPABASE_URL}/functions/v1/agent-api`
     const body = path === "/v1"
-      ? { name: "LifeMap Agent API", summary: "Read and update your LifeMap plan. Start with the OpenAPI spec.", openapi: `${base}/v1/openapi.json`, docs: DOCS_URL }
+      ? { name: "LifeHub Agent API", summary: "Read and update your LifeHub plan. Start with the OpenAPI spec.", openapi: `${base}/v1/openapi.json`, docs: DOCS_URL }
       : openapi(base)
     return json(body, 200, { "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" })
   }
@@ -1792,7 +1792,7 @@ Deno.serve(async (req: Request) => {
   const hit = matches.find(x => x.r.method === req.method)
 
   const caller = await authenticate(req)
-  if (!caller) return fail(401, "unauthorized", "That LifeMap key isn't valid. Create a new one in Settings → Connected assistants.")
+  if (!caller) return fail(401, "unauthorized", "That LifeHub key isn't valid. Create a new one in Settings → Connected assistants.")
 
   if (!hit) {
     if (matches.length) return fail(405, "method not allowed", `Use ${matches.map(x => x.r.method).join(" or ")} for ${path}.`)
@@ -1837,6 +1837,6 @@ Deno.serve(async (req: Request) => {
   } catch (e) {
     if (e instanceof HttpError) return fail(e.status, e.message, e.summary, e.extra)
     console.error("agent-api", req.method, path, e instanceof Error ? e.message : e)
-    return fail(500, "server error", "Something went wrong on LifeMap's side.")
+    return fail(500, "server error", "Something went wrong on LifeHub's side.")
   }
 })

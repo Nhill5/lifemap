@@ -73,7 +73,7 @@ export function ActivityPage() {
 
   return (
     <AppShell>
-      <p className="act-intro">Every change an assistant made to your LifeMap, newest first. Undo puts back what was there.</p>
+      <p className="act-intro">Every change an assistant made to your LifeHub, newest first. Undo puts back what was there.</p>
 
       {names.length > 1 && (
         <div className="seg act-filter" role="group" aria-label="Show changes by">

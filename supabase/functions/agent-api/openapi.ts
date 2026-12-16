@@ -95,7 +95,7 @@ const SUB_PROPS: Obj = {
 }
 
 export const AGENT_GUIDE = [
-  "LifeMap is a personal planner: buckets (life areas) hold goals; the day is a list of blocks (timed or untimed to-dos).",
+  "LifeHub is a personal planner: buckets (life areas) hold goals; the day is a list of blocks (timed or untimed to-dos).",
   "",
   "How to use this API well:",
   "- Every response has a short plain-English `summary`. Read it to the user as-is; use `data` for details.",
@@ -111,7 +111,7 @@ export const AGENT_GUIDE = [
 export function openapi(serverUrl: string): Obj {
   return {
     openapi: "3.1.0",
-    info: { title: "LifeMap Agent API", version: "1.0.0", description: AGENT_GUIDE },
+    info: { title: "LifeHub Agent API", version: "1.0.0", description: AGENT_GUIDE },
     servers: [{ url: serverUrl }],
     security: [{ bearerAuth: [] }],
     paths: {
@@ -205,7 +205,7 @@ export function openapi(serverUrl: string): Obj {
         ...read("getGoals", "Goals and progress",
           "Buckets → active goals (chief first) with current value, target, deadline and pace → sub-goals with this week's progress."),
         ...write("post", "addGoal", "Add a goal",
-          "Add a goal to a bucket. The bucket's first goal becomes its chief goal; make_chief makes this one the chief instead. LifeMap suggests at most 3 goals per bucket.",
+          "Add a goal to a bucket. The bucket's first goal becomes its chief goal; make_chief makes this one the chief instead. LifeHub suggests at most 3 goals per bucket.",
           {
             body: obj({ bucket: { type: "string", description: "Bucket id or name." }, ...({
             title: { type: "string", minLength: 1, maxLength: 120 },
@@ -296,7 +296,7 @@ export function openapi(serverUrl: string): Obj {
       securitySchemes: {
         bearerAuth: {
           type: "http", scheme: "bearer", bearerFormat: "lm_live_…",
-          description: "A personal key from LifeMap → Settings → Connected assistants. Read-only unless created with \"Allow changes\".",
+          description: "A personal key from LifeHub → Settings → Connected assistants. Read-only unless created with \"Allow changes\".",
         },
       },
       schemas: {
