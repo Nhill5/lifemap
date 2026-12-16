@@ -25,6 +25,7 @@ const DEFAULT_NAMES: Record<AccentSlot, string> = {
   fitness: 'Physical Fitness',
   looks:   'Looks',
   hobby:   'Hobby',
+  teal:    'New bucket',   // 6th slot: never offered in onboarding, added later from Goals
 }
 
 const GOAL_HINTS: Record<AccentSlot, string> = {
@@ -33,6 +34,7 @@ const GOAL_HINTS: Record<AccentSlot, string> = {
   fitness: 'e.g. Lose 30 lbs by December 1',
   looks:   'e.g. Build a daily skincare routine by end of month',
   hobby:   'e.g. Record a full EP by year end',
+  teal:    'e.g. Read 24 books by year end',
 }
 
 const SLIDE = {

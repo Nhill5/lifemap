@@ -1,15 +1,19 @@
-import { type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui/Button'
 import { Eyebrow } from '@/components/ui/Eyebrow'
 import { VoiceLine } from '@/components/ui/VoiceLine'
 import { useWeeklyMirror } from '@/hooks/useWeeklyMirror'
+import { useUnlocks } from '@/contexts/UnlocksContext'
+import { useJournal, usePastReflection } from '@/hooks/useJournal'
+import type { WeeklyMirror } from '@/hooks/useWeeklyMirror'
 import { accent, stateLabel } from '@/lib/accent'
 
 export function WeeklyMirrorPage() {
   const navigate = useNavigate()
   const m = useWeeklyMirror()
+  const unlocks = useUnlocks()
 
   if (m.loading) {
     return (
@@ -27,7 +31,7 @@ export function WeeklyMirrorPage() {
       <div className="reveal" style={{ marginBottom: 30, '--d': '0s' } as CSSProperties}>
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, marginBottom: 14 }}>
           <Eyebrow>Weekly mirror · {m.rangeLabel}</Eyebrow>
-          {m.lifeGpa != null && (
+          {m.lifeGpa != null && unlocks.has('life_gpa') && (
             <div className="gpa-pill">
               <span className="n">{m.lifeGpa.toFixed(1)}</span>
               <span className="l">Life GPA</span>
@@ -91,6 +95,9 @@ export function WeeklyMirrorPage() {
         </div>
       )}
 
+      {/* 3b — A short reflection on the gap, with last time's words if any */}
+      {m.weekStart && <WeeklyJournal mirror={m} />}
+
       {/* 4 — The wins (end on wins, never on the gap) */}
       <div className="reveal" style={{ marginBottom: 32, '--d': '0.14s' } as CSSProperties}>
         <Eyebrow style={{ marginBottom: 12, display: 'block' }}>The wins</Eyebrow>
@@ -146,5 +153,51 @@ export function WeeklyMirrorPage() {
         </div>
       </div>
     </AppShell>
+  )
+}
+
+/**
+ * The weekly journal (§17). The prompt is about this week's gap, so the
+ * writing is about the intention-vs-behaviour gap, never a blank page. When the
+ * same bucket was the gap before, what you wrote then is shown above the box.
+ * Saved on blur; optional, a sentence is plenty.
+ */
+function WeeklyJournal({ mirror }: { mirror: WeeklyMirror }) {
+  const gap = mirror.gap
+  const journal = useJournal(mirror.weekStart, 'week')
+  const past = usePastReflection(gap?.bucketId ?? null, mirror.weekStart)
+  const [body, setBody] = useState('')
+
+  useEffect(() => { if (journal.entry) setBody(journal.entry.body) }, [journal.entry])
+
+  const prompt = gap
+    ? `${gap.name} was the gap this week. What got in the way?`
+    : 'What made this week work, and what would you keep?'
+
+  function save() {
+    const text = body.trim()
+    if (text === (journal.entry?.body ?? '')) return
+    journal.save(prompt, text, gap ? { gap_bucket_id: gap.bucketId } : null)
+  }
+
+  return (
+    <div className="reveal" style={{ marginBottom: 32, '--d': '0.12s' } as CSSProperties}>
+      <div className="journal-prompt">{prompt}</div>
+      {past && (
+        <p style={{ fontSize: 13, color: 'var(--text-dim)', margin: '0 0 10px', lineHeight: 1.5 }}>
+          Last time {gap?.name} slipped, you wrote: <em>“{past.body}”</em>
+        </p>
+      )}
+      <textarea
+        className="journal-field"
+        value={body}
+        onChange={e => setBody(e.target.value)}
+        onBlur={save}
+        placeholder="Optional. A sentence is plenty."
+        rows={3}
+        style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit' }}
+      />
+      {journal.saving && <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>Saving…</div>}
+    </div>
   )
 }

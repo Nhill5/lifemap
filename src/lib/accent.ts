@@ -1,8 +1,15 @@
 import type { AccentSlot } from '@/types'
 
-/* The 5 canonical accent slots (§21 palette). A slot is a bucket's identity as
- * well as its color, which is what caps a life at five buckets. */
-export const ACCENT_SLOTS: AccentSlot[] = ['school', 'work', 'fitness', 'looks', 'hobby']
+/* The accent slots (§21 palette). A slot is a bucket's identity as well as its
+ * color, which is what caps a life at five buckets. The 6th slot, 'teal', is
+ * only offered to accounts whose profile.max_buckets is 6; the database
+ * refuses it for everyone else (20261218_sixth_bucket_slot.sql). */
+export const ACCENT_SLOTS: AccentSlot[] = ['school', 'work', 'fitness', 'looks', 'hobby', 'teal']
+
+/* The slots a given allowance unlocks: the first five, plus teal at six. */
+export function slotsFor(maxBuckets: number): AccentSlot[] {
+  return ACCENT_SLOTS.slice(0, Math.max(5, Math.min(6, maxBuckets)))
+}
 
 /* Default name offered when a bucket claims a slot. */
 export const DEFAULT_BUCKET_NAMES: Record<AccentSlot, string> = {
@@ -11,6 +18,7 @@ export const DEFAULT_BUCKET_NAMES: Record<AccentSlot, string> = {
   fitness: 'Physical Fitness',
   looks:   'Looks',
   hobby:   'Hobby',
+  teal:    'New bucket',
 }
 
 /* Returns the CSS variable reference for a bucket's accent color */

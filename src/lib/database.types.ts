@@ -490,6 +490,7 @@ export type Database = {
           accountability_dial: Database["public"]["Enums"]["accountability_dial"]
           created_at: string
           id: string
+          max_buckets: number
           notification_windows: Json | null
           onboarding_state: Database["public"]["Enums"]["onboarding_state"]
           quiet_hours: Json | null
@@ -502,6 +503,7 @@ export type Database = {
           accountability_dial?: Database["public"]["Enums"]["accountability_dial"]
           created_at?: string
           id: string
+          max_buckets?: number
           notification_windows?: Json | null
           onboarding_state?: Database["public"]["Enums"]["onboarding_state"]
           quiet_hours?: Json | null
@@ -514,6 +516,7 @@ export type Database = {
           accountability_dial?: Database["public"]["Enums"]["accountability_dial"]
           created_at?: string
           id?: string
+          max_buckets?: number
           notification_windows?: Json | null
           onboarding_state?: Database["public"]["Enums"]["onboarding_state"]
           quiet_hours?: Json | null
@@ -1103,13 +1106,14 @@ export type Database = {
         Args: { p_id: string }
         Returns: string
       }
+      delete_my_account: { Args: never; Returns: undefined }
       set_primary_chief_goal: {
         Args: { p_goal_id: string }
         Returns: undefined
       }
     }
     Enums: {
-      accent_slot: "school" | "work" | "fitness" | "looks" | "hobby"
+      accent_slot: "school" | "work" | "fitness" | "looks" | "hobby" | "teal"
       accountability_dial: "gentle" | "balanced" | "drill"
       block_source: "sub_goal" | "task" | "external"
       block_status: "planned" | "done" | "missed" | "moved" | "dropped"
@@ -1252,7 +1256,7 @@ export type Enums<
 export const Constants = {
   public: {
     Enums: {
-      accent_slot: ["school", "work", "fitness", "looks", "hobby"],
+      accent_slot: ["school", "work", "fitness", "looks", "hobby", "teal"],
       accountability_dial: ["gentle", "balanced", "drill"],
       block_source: ["sub_goal", "task", "external"],
       block_status: ["planned", "done", "missed", "moved", "dropped"],

@@ -19,10 +19,12 @@ export interface PanoramaCell {
 export interface WeeklyMirror {
   loading: boolean
   rangeLabel: string
+  /** Monday of this week (ISO). Weekly journal entries are filed under it. */
+  weekStart: string
   lifeGpa: number | null
   headline: string
   panorama: PanoramaCell[]
-  gap: { name: string; color: AccentSlot; pct: number; missed: number } | null
+  gap: { bucketId: string; name: string; color: AccentSlot; pct: number; missed: number } | null
   wins: { name: string; color: AccentSlot; done: number }[]
   comeback: boolean
   totalDone: number
@@ -37,7 +39,7 @@ type BlockRow = {
 }
 
 const empty: WeeklyMirror = {
-  loading: true, rangeLabel: '', lifeGpa: null, headline: '',
+  loading: true, rangeLabel: '', weekStart: '', lifeGpa: null, headline: '',
   panorama: [], gap: null, wins: [], comeback: false, totalDone: 0, pattern: null,
 }
 
@@ -91,7 +93,7 @@ export function useWeeklyMirror(): WeeklyMirror {
         const s = c.byBucket[b.id]
         if (!s || s.pct == null || s.pct >= 1) continue
         const missed = s.countable - s.done
-        if (!gap || s.pct < gap.pct) gap = { name: b.name, color: b.color, pct: s.pct, missed }
+        if (!gap || s.pct < gap.pct) gap = { bucketId: b.id, name: b.name, color: b.color, pct: s.pct, missed }
       }
 
       // Wins — buckets with completions, most first
@@ -130,7 +132,7 @@ export function useWeeklyMirror(): WeeklyMirror {
       const rangeLabel = `${new Date(start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${new Date(end + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
 
       setState({
-        loading: false, rangeLabel, lifeGpa: c.lifeGpa, headline,
+        loading: false, rangeLabel, weekStart: start, lifeGpa: c.lifeGpa, headline,
         panorama, gap, wins, comeback: c.comeback, totalDone, pattern,
       })
     })

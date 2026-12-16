@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { useToday } from '@/hooks/useToday'
 import { weekRange } from '@/lib/week'
 import { materializeRecurrence, clearFutureOccurrences } from '@/lib/recurrence'
+import { achievementWeight } from '@/lib/goalLifecycle'
 import type { Bucket, ChiefGoal, SubGoal, SubGoalType, TrackRating } from '@/types'
 
 export interface ChiefGoalParams {
@@ -43,6 +44,10 @@ export interface BucketDetail {
   goals: ChiefGoal[]
   /** active goals other than the chief */
   supportingGoals: ChiefGoal[]
+  /** goals this bucket has achieved, newest first (the achievements history, §23) */
+  achievedGoals: ChiefGoal[]
+  /** goals in this bucket that ended without being achieved (abandoned/replaced) */
+  priorUnachievedCount: number
   subGoals: SubGoal[]
   loading: boolean
   /** today's track_log per track-it sub-goal id */
@@ -60,6 +65,10 @@ export interface BucketDetail {
   deleteGoal(id: string): Promise<void>
   /** atomic chief swap via RPC */
   setPrimaryGoal(id: string): Promise<void>
+  /** mark a goal achieved (§23). Returns the celebration weight it earned. */
+  achieveGoal(id: string): Promise<number>
+  /** archive a goal as 'replaced' and put a new one in its place, keeping its inputs */
+  replaceGoal(id: string, params: ChiefGoalParams): Promise<void>
   addSubGoal(params: SubGoalParams): Promise<void>
   editSubGoal(id: string, params: SubGoalParams): Promise<void>
   deleteSubGoal(id: string): Promise<void>
@@ -73,6 +82,8 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
 
   const [bucket, setBucket] = useState<Bucket | null>(null)
   const [goals, setGoals] = useState<ChiefGoal[]>([])
+  const [achievedGoals, setAchievedGoals] = useState<ChiefGoal[]>([])
+  const [priorUnachievedCount, setPriorUnachievedCount] = useState(0)
   const [subGoals, setSubGoals] = useState<SubGoal[]>([])
   const [trackToday, setTrackToday] = useState<Record<string, TrackToday>>({})
   const [weekScheduled, setWeekScheduled] = useState<Record<string, number>>({})
@@ -87,11 +98,15 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
     setLoading(true)
 
     ;(async () => {
-      const [bucketRes, chiefRes, subRes] = await Promise.all([
+      const [bucketRes, chiefRes, subRes, endedRes] = await Promise.all([
         supabase.from('buckets').select('*').eq('id', bucketId).maybeSingle(),
         supabase.from('chief_goals').select('*').eq('bucket_id', bucketId).eq('status', 'active')
           .order('is_primary', { ascending: false }).order('created_at'),
         supabase.from('sub_goals').select('*').eq('bucket_id', bucketId).eq('status', 'active').order('created_at'),
+        // Ended goals: achieved ones form the history; the rest feed the
+        // celebration weight (landing it after earlier attempts is louder).
+        supabase.from('chief_goals').select('*').eq('bucket_id', bucketId).neq('status', 'active')
+          .order('achieved_at', { ascending: false, nullsFirst: false }),
       ])
       if (cancelled) return
 
@@ -131,6 +146,9 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
 
       setBucket((bucketRes.data ?? null) as Bucket | null)
       setGoals((chiefRes.data ?? []) as ChiefGoal[])
+      const ended = (endedRes.data ?? []) as ChiefGoal[]
+      setAchievedGoals(ended.filter(g => g.status === 'achieved'))
+      setPriorUnachievedCount(ended.filter(g => g.status !== 'achieved').length)
       setSubGoals(subs)
       setTrackToday(track)
       setWeekScheduled(scheduled)
@@ -215,6 +233,58 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
     refetch()
   }
 
+  /**
+   * Achieve a goal (§23). The goal leaves the active set with achieved_at
+   * stamped, its inputs stay in the bucket (link cleared, like deleteGoal),
+   * and an event is logged so the win shows up in history. If it was the
+   * chief, the next goal is promoted; with none left the bucket shows the
+   * "victory lap, then name what's next" state.
+   */
+  async function achieveGoal(id: string): Promise<number> {
+    if (!user) return 0
+    const goal = goals.find(g => g.id === id)
+    const weight = achievementWeight(priorUnachievedCount)
+
+    await supabase.from('chief_goals')
+      .update({ status: 'achieved', achieved_at: new Date().toISOString(), is_primary: false })
+      .eq('id', id)
+    await supabase.from('sub_goals').update({ chief_goal_id: null }).eq('chief_goal_id', id)
+    await supabase.from('events').insert({
+      user_id: user.id, type: 'chief_goal', weight,
+      payload: { goal_id: id, bucket_id: bucketId ?? null, title: goal?.title ?? null },
+    })
+
+    if (goal?.is_primary) {
+      const next = goals.filter(g => g.id !== id)[0]
+      if (next) await supabase.rpc('set_primary_chief_goal', { p_goal_id: next.id })
+    }
+    refetch()
+    return weight
+  }
+
+  /**
+   * Replace a goal (§23): the old one is archived as 'replaced' with all its
+   * progress kept, and the new goal inherits its chief slot and its inputs,
+   * so nothing about the bucket's continuity is lost.
+   */
+  async function replaceGoal(id: string, p: ChiefGoalParams) {
+    if (!user || !bucketId) return
+    const old = goals.find(g => g.id === id)
+    if (!old) return
+
+    // Retire the old goal first, so the "one active chief" index has room.
+    await supabase.from('chief_goals')
+      .update({ status: 'replaced', is_primary: false }).eq('id', id)
+    const { data: created } = await supabase.from('chief_goals').insert({
+      user_id: user.id, bucket_id: bucketId, status: 'active',
+      is_primary: old.is_primary, ...goalFields(p),
+    }).select('id').single()
+    if (created) {
+      await supabase.from('sub_goals').update({ chief_goal_id: created.id }).eq('chief_goal_id', id)
+    }
+    refetch()
+  }
+
   async function addSubGoal(p: SubGoalParams) {
     if (!user || !bucketId) return
     const schedule = p.type === 'schedule_it'
@@ -279,9 +349,10 @@ export function useBucketDetail(bucketId: string | undefined): BucketDetail {
   }
 
   return {
-    bucket, chiefGoal, goals, supportingGoals, subGoals, loading,
+    bucket, chiefGoal, goals, supportingGoals, achievedGoals, priorUnachievedCount, subGoals, loading,
     trackToday, weekScheduled, weekDone,
     createOrUpdateChiefGoal, addGoal, updateGoal, deleteGoal, setPrimaryGoal,
+    achieveGoal, replaceGoal,
     addSubGoal, editSubGoal, deleteSubGoal, refetch,
   }
 }

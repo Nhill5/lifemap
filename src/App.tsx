@@ -2,6 +2,7 @@ import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { SettingsProvider } from '@/contexts/SettingsContext'
 import { CelebrationProvider } from '@/contexts/CelebrationContext'
+import { UnlocksProvider } from '@/contexts/UnlocksContext'
 import { ProtectedRoute } from '@/components/layout/ProtectedRoute'
 import { ReloadPrompt } from '@/components/ui/ReloadPrompt'
 import { FocusTimer } from '@/components/ui/FocusTimer'
@@ -114,9 +115,12 @@ export function App() {
     <AuthProvider>
       <SettingsProvider>
         <CelebrationProvider>
-          <RouterProvider router={router} />
-          <ReloadPrompt />
-          <FocusTimer />
+          {/* Unlocks sit inside Celebration so earning one can fire a LEVEL-UP bloom */}
+          <UnlocksProvider>
+            <RouterProvider router={router} />
+            <ReloadPrompt />
+            <FocusTimer />
+          </UnlocksProvider>
         </CelebrationProvider>
       </SettingsProvider>
     </AuthProvider>
