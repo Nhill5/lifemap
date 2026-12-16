@@ -43,12 +43,12 @@ function read(operationId: string, summary: string, description: string, paramet
 }
 
 function write(method: "post" | "patch", operationId: string, summary: string, description: string,
-  opts: { body?: Obj; example?: Obj; byRef?: boolean } = {}) {
+  opts: { body?: Obj; example?: Obj; byRef?: boolean; bodyOptional?: boolean } = {}) {
   return {
     [method]: {
       operationId, summary, description,
       parameters: opts.byRef ? [REF_PARAM] : [],
-      ...(opts.body ? { requestBody: { required: true, content: { "application/json": { schema: opts.body, ...(opts.example ? { example: opts.example } : {}) } } } } : {}),
+      ...(opts.body ? { requestBody: { required: !opts.bodyOptional, content: { "application/json": { schema: opts.body, ...(opts.example ? { example: opts.example } : {}) } } } } : {}),
       responses: {
         "201": { description: "Done; logged to Assistant activity (`action_id`).", content: json(ref("WriteEnvelope")) },
         "200": { description: "Nothing to change (already in that state).", content: json(ref("WriteEnvelope")) },
@@ -118,6 +118,9 @@ export function openapi(serverUrl: string): Obj {
       "/v1/me": read("getMe", "Who and when", "The user's timezone, local date and time, wake/sleep times and accountability dial."),
       "/v1/today": read("getToday", "The day's plan",
         "Blocks for a day (timed by start, then untimed to-dos), whether the plan is committed, done/remaining/overdue counts, yesterday's leftovers and tasks due.", [DATE_PARAM]),
+      "/v1/today/commit": write("post", "commitDay", "Commit the day's plan",
+        "Lock in a day's plan, like the Commit button in the app: adds the day's fixed-day recurring blocks that aren't on it yet, then marks it committed. Consistency only counts committed days. Defaults to today; date may be yesterday (for a run just after midnight) up to 7 days ahead. Already committed → 200, nothing changes. Not undoable.",
+        { body: obj({ date: DATE }), bodyOptional: true, example: { date: "2026-12-15" } }),
       "/v1/next": read("getNext", "What to do right now",
         "The current block, the next block, and one suggestion with a one-sentence reason. Use this for \"what should I be doing?\"."),
       "/v1/week": read("getWeek", "The week at a glance",
@@ -336,6 +339,7 @@ export function openapi(serverUrl: string): Obj {
 export const DOCUMENTED_ROUTES: [string, string][] = [
   ["get", "/v1/me"], ["get", "/v1/today"], ["get", "/v1/next"], ["get", "/v1/week"],
   ["get", "/v1/goals"], ["get", "/v1/tasks"], ["get", "/v1/metrics"], ["get", "/v1/journal"],
+  ["post", "/v1/today/commit"],
   ["post", "/v1/blocks"], ["patch", "/v1/blocks/{ref}"], ["post", "/v1/blocks/{ref}/complete"], ["post", "/v1/blocks/{ref}/drop"],
   ["post", "/v1/tasks"], ["patch", "/v1/tasks/{ref}"], ["post", "/v1/tasks/{ref}/complete"], ["post", "/v1/tasks/{ref}/drop"],
   ["post", "/v1/track"], ["post", "/v1/goals/{ref}/progress"], ["post", "/v1/journal"], ["post", "/v1/workouts"],
