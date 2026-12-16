@@ -18,6 +18,9 @@ import { computePace } from '@/lib/pace'
 import { stateLabel } from '@/lib/accent'
 import { formatTime, timeToMinutes, addMinutes } from '@/hooks/useClock'
 import { WEEKDAYS_MON_FIRST, RECUR_DAILY, RECUR_WEEKDAYS } from '@/lib/week'
+import { isPastDeadline, achievedLine, pastDeadlineLine } from '@/lib/goalLifecycle'
+import { celebrationFor } from '@/lib/celebrate'
+import { useCelebration } from '@/contexts/CelebrationContext'
 
 function sameSet(a: number[], b: number[]) {
   return a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i])
@@ -48,6 +51,29 @@ const pillBtn: CSSProperties = {
   background: 'none', border: '1px solid var(--line)', borderRadius: 100,
   padding: '4px 12px', fontSize: 12, fontWeight: 600, color: 'var(--text-dim)',
   cursor: 'pointer', fontFamily: 'inherit',
+}
+
+/* ------------------------------------------------------------------ */
+/*  Two-tap confirm pill: first tap arms it, second tap acts.           */
+/*  Used for "achieved", which fires a celebration and can't be undone. */
+/* ------------------------------------------------------------------ */
+
+function ConfirmPill({ label, confirmLabel, color, onConfirm }: {
+  label: string
+  confirmLabel: string
+  color: string
+  onConfirm: () => void
+}) {
+  const [armed, setArmed] = useState(false)
+  return (
+    <button
+      onClick={() => { if (armed) { setArmed(false); onConfirm() } else setArmed(true) }}
+      onBlur={() => setArmed(false)}
+      style={{ ...pillBtn, color, borderColor: color, ...(armed ? { background: `color-mix(in srgb, ${color} 14%, transparent)` } : {}) }}
+    >
+      {armed ? confirmLabel : label}
+    </button>
+  )
 }
 
 /* ------------------------------------------------------------------ */
@@ -236,7 +262,7 @@ function OutcomeBlock({ goal, color, today, compact = false }: {
 /* ------------------------------------------------------------------ */
 
 function SupportingGoalRow({
-  goal, color, today, onMakeChief, onEdit, onRemove,
+  goal, color, today, onMakeChief, onEdit, onRemove, onAchieve, onReplace,
 }: {
   goal: ChiefGoal
   color: string
@@ -244,8 +270,12 @@ function SupportingGoalRow({
   onMakeChief: () => void
   onEdit: () => void
   onRemove: () => void
+  onAchieve: () => void
+  onReplace: () => void
 }) {
-  const [open, setOpen] = useState(false)
+  const pastDeadline = isPastDeadline(goal, today)
+  // A goal whose date has passed opens by default, so the choice is visible.
+  const [open, setOpen] = useState(pastDeadline)
 
   return (
     <div
@@ -271,13 +301,47 @@ function SupportingGoalRow({
 
       <OutcomeBlock goal={goal} color={color} today={today} compact={!open} />
 
+      {open && pastDeadline && goal.deadline && (
+        <p style={{ fontSize: 13, color: 'var(--warm)', margin: '0 0 10px', lineHeight: 1.45 }}>
+          {pastDeadlineLine(goal.deadline)}
+        </p>
+      )}
+
       {open && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
+          <ConfirmPill label="Achieved" confirmLabel="Tap again — you did it?" color={color} onConfirm={onAchieve} />
           <button onClick={onMakeChief} style={pillBtn}>Make chief</button>
-          <button onClick={onEdit} style={pillBtn}>Edit</button>
-          <button onClick={onRemove} style={{ ...pillBtn, color: 'var(--warm)' }}>Remove</button>
+          <button onClick={onEdit} style={pillBtn}>{pastDeadline ? 'Extend' : 'Edit'}</button>
+          <button onClick={onReplace} style={pillBtn}>Replace</button>
+          <button onClick={onRemove} style={{ ...pillBtn, color: 'var(--warm)' }}>{pastDeadline ? 'Let it go' : 'Remove'}</button>
         </div>
       )}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/*  Achieved — the bucket's achievements history (§23)                  */
+/* ------------------------------------------------------------------ */
+
+function AchievedList({ goals, color }: { goals: ChiefGoal[]; color: string }) {
+  if (goals.length === 0) return null
+  return (
+    <div style={{ marginTop: 20 }}>
+      <Eyebrow style={{ marginBottom: 10, display: 'block' }}>Achieved</Eyebrow>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {goals.map(g => (
+          <div key={g.id} style={{ display: 'flex', alignItems: 'baseline', gap: 10, fontSize: 14 }}>
+            <span style={{ color, fontSize: 12 }}>✦</span>
+            <span style={{ fontWeight: 600 }}>{g.title}</span>
+            {g.achieved_at && (
+              <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-faint)' }}>
+                {new Date(g.achieved_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -585,7 +649,12 @@ export function BucketDetailPage() {
   const [addingGoal, setAddingGoal]     = useState(false)
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null)
   const [confirmArchive, setConfirmArchive] = useState(false)
+  /** id of the goal being replaced; the editor opens in its place */
+  const [replacingId, setReplacingId] = useState<string | null>(null)
+  /** title of a chief goal just achieved, for the "victory lap" empty state */
+  const [justAchieved, setJustAchieved] = useState<string | null>(null)
   const admin = useBucketAdmin()
+  const { celebrate } = useCelebration()
 
   const { bucket, chiefGoal, goals, supportingGoals, subGoals, loading } = detail
   const color = bucket ? `var(--${bucket.color})` : 'var(--text-faint)'
@@ -642,6 +711,13 @@ export function BucketDetailPage() {
     return { id: s.id, bucket: bucket.color, label: s.title, value: valueStr, pct }
   })
 
+  /** Mark a goal achieved and fire the full LEVEL-UP bloom in the bucket's color. */
+  async function handleAchieve(goal: ChiefGoal) {
+    await detail.achieveGoal(goal.id)
+    celebrate(celebrationFor('chief_goal', 'Goal achieved', achievedLine(goal.title, detail.priorUnachievedCount), color))
+    if (goal.is_primary && supportingGoals.length === 0) setJustAchieved(goal.title)
+  }
+
   async function handleScheduleToday(p: Proposal) {
     await proposals.accept(p, today)
     detail.refetch()
@@ -667,8 +743,17 @@ export function BucketDetailPage() {
           <ChiefGoalEditor
             chiefGoal={chiefGoal}
             color={color}
-            onSave={async (p) => { await detail.createOrUpdateChiefGoal(p); setEditingChief(false) }}
+            onSave={async (p) => { await detail.createOrUpdateChiefGoal(p); setEditingChief(false); setJustAchieved(null) }}
             onCancel={() => setEditingChief(false)}
+          />
+        ) : chiefGoal && replacingId === chiefGoal.id ? (
+          <ChiefGoalEditor
+            chiefGoal={null}
+            color={color}
+            heading={`Replace “${chiefGoal.title}”`}
+            cta="Replace goal"
+            onSave={async (p) => { await detail.replaceGoal(chiefGoal.id, p); setReplacingId(null) }}
+            onCancel={() => setReplacingId(null)}
           />
         ) : chiefGoal ? (
           <>
@@ -703,12 +788,37 @@ export function BucketDetailPage() {
               )
             })()}
 
-            <button
-              onClick={() => setEditingChief(true)}
-              style={{ ...pillBtn, marginTop: 16 }}
-            >
-              Edit chief goal
-            </button>
+            {/* Deadline passed: a warm reflection and a choice, never a "FAILED" stamp (§23) */}
+            {isPastDeadline(chiefGoal, today) && chiefGoal.deadline && (
+              <p style={{ marginTop: 14, fontSize: 14, color: 'var(--warm)', lineHeight: 1.5 }}>
+                {pastDeadlineLine(chiefGoal.deadline)}
+              </p>
+            )}
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>
+              <ConfirmPill label="Mark achieved" confirmLabel="Tap again — you did it?" color={color} onConfirm={() => handleAchieve(chiefGoal)} />
+              <button onClick={() => setEditingChief(true)} style={pillBtn}>
+                {isPastDeadline(chiefGoal, today) ? 'Extend' : 'Edit'}
+              </button>
+              <button onClick={() => setReplacingId(chiefGoal.id)} style={pillBtn}>Replace</button>
+              {isPastDeadline(chiefGoal, today) && (
+                <button onClick={() => detail.deleteGoal(chiefGoal.id)} style={{ ...pillBtn, color: 'var(--warm)' }}>
+                  Let it go
+                </button>
+              )}
+            </div>
+          </>
+        ) : justAchieved ? (
+          /* Just achieved the only goal: allow a victory lap before the next one (§23) */
+          <>
+            <div className="bd-chief-label">Achieved</div>
+            <div className="bd-chief">{justAchieved}</div>
+            <p style={{ fontSize: 13, color: 'var(--text-dim)', marginBottom: 14 }}>
+              Take the victory lap. When you're ready, name what's next for {bucket.name}.
+            </p>
+            <Button variant="primary" onClick={() => setEditingChief(true)} style={{ '--c': color } as CSSProperties}>
+              Name the next goal
+            </Button>
           </>
         ) : (
           <>
@@ -749,7 +859,24 @@ export function BucketDetailPage() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {supportingGoals.map(g => (
-              editingGoalId === g.id ? (
+              replacingId === g.id ? (
+                <div
+                  key={g.id}
+                  style={{
+                    background: 'var(--surface)', border: '1px solid var(--line-strong)',
+                    borderRadius: 'var(--r-md)', padding: 14,
+                  }}
+                >
+                  <ChiefGoalEditor
+                    chiefGoal={null}
+                    color={color}
+                    heading={`Replace “${g.title}”`}
+                    cta="Replace goal"
+                    onSave={async (p) => { await detail.replaceGoal(g.id, p); setReplacingId(null) }}
+                    onCancel={() => setReplacingId(null)}
+                  />
+                </div>
+              ) : editingGoalId === g.id ? (
                 <div
                   key={g.id}
                   style={{
@@ -775,6 +902,8 @@ export function BucketDetailPage() {
                   onMakeChief={() => detail.setPrimaryGoal(g.id)}
                   onEdit={() => setEditingGoalId(g.id)}
                   onRemove={() => detail.deleteGoal(g.id)}
+                  onAchieve={() => handleAchieve(g)}
+                  onReplace={() => setReplacingId(g.id)}
                 />
               )
             ))}
@@ -809,6 +938,8 @@ export function BucketDetailPage() {
           )}
         </div>
       )}
+
+      <AchievedList goals={detail.achievedGoals} color={color} />
 
       {/* Steps: milestones and someday ideas that stay off the calendar */}
       <StepsSection
