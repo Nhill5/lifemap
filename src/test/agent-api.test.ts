@@ -225,6 +225,77 @@ describe('writes — logging', () => {
   })
 })
 
+describe('writes — commit the day', () => {
+  let k = ''                                        // own key: keeps keyA under its rate limit
+  const TOMORROW = isoAdd(TODAY, 1)
+  let stretch = ''
+
+  beforeAll(async () => {
+    k = newKey()
+    const { error } = await admin.from('api_keys').insert({ user_id: A.id, name: 'A commit', prefix: k.slice(0, 16), key_hash: sha(k), scopes: ['read', 'write'] })
+    if (error) throw new Error(error.message)
+    // A fixed-day recurring sub-goal on tomorrow's weekday, with no block yet:
+    // committing should bring it in, as the app's materializeFixedDay does.
+    const wd = new Date(TOMORROW + 'T00:00:00Z').getUTCDay()
+    const { data, error: e } = await admin.from('sub_goals').insert({
+      user_id: A.id, bucket_id: A.bucket, chief_goal_id: A.goal, title: 'Evening stretch', type: 'schedule_it', data_source: 'manual',
+      status: 'active', cadence_per_week: 1, recurrence_days: [wd], recurrence_time: '21:00', recurrence_duration_min: 20,
+    }).select('id').single()
+    if (e) throw new Error(e.message)
+    stretch = data!.id
+  })
+
+  it('commits a day: adds its missing fixed-day blocks, then stamps committed_at', async () => {
+    expect((await call(k, 'GET', `/v1/today?date=${TOMORROW}`)).body.data.committed).toBe(false)
+    const r = await call(k, 'POST', '/v1/today/commit', { date: TOMORROW })
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.summary).toBe("Committed tomorrow's plan. Added 1 recurring block: Evening stretch.")
+    expect(r.body.data.added_blocks).toHaveLength(1)
+    expect(r.body.data.added_blocks[0]).toMatchObject({ sub_goal_id: stretch, date: TOMORROW, start_time: '21:00:00', end_time: '21:20:00', status: 'planned', source: 'sub_goal' })
+    expect(r.body.action_id).toBeTruthy()
+
+    const { data: plans } = await admin.from('day_plans').select('date, committed_at').eq('user_id', A.id).eq('date', TOMORROW)
+    expect(plans).toHaveLength(1)
+    expect(plans![0].committed_at).toBeTruthy()
+    expect((await call(k, 'GET', `/v1/today?date=${TOMORROW}`)).body.data.committed).toBe(true)
+
+    // Logged, but not undoable (the app has no "uncommit").
+    const { data: act } = await admin.from('agent_actions').select('undoable, target_table').eq('id', r.body.action_id).single()
+    expect(act).toMatchObject({ undoable: false, target_table: 'day_plans' })
+  })
+
+  it('committing again is a no-op: 200, nothing added', async () => {
+    const r = await call(k, 'POST', '/v1/today/commit', { date: TOMORROW })
+    expect(r.status).toBe(200)
+    expect(r.body.summary).toBe('Tomorrow is already committed.')
+    expect(r.body.action_id).toBeNull()
+    const { data } = await admin.from('blocks').select('id').eq('sub_goal_id', stretch).eq('date', TOMORROW)
+    expect(data).toHaveLength(1)
+  })
+
+  it('no body commits today; an existing uncommitted row is stamped, not duplicated', async () => {
+    await admin.from('day_plans').insert({ user_id: A.id, date: TODAY, committed_at: null })
+    const r = await call(k, 'POST', '/v1/today/commit')
+    expect(r.status, JSON.stringify(r.body)).toBe(201)
+    expect(r.body.data.date).toBe(TODAY)
+    const { data } = await admin.from('day_plans').select('committed_at').eq('user_id', A.id).eq('date', TODAY)
+    expect(data).toHaveLength(1)
+    expect(data![0].committed_at).toBeTruthy()
+  })
+
+  it('rejects dates outside yesterday…7 days ahead and unknown fields; a read-only key is 403', async () => {
+    expect((await call(k, 'POST', '/v1/today/commit', { date: isoAdd(TODAY, -2) })).status).toBe(400)
+    expect((await call(k, 'POST', '/v1/today/commit', { date: isoAdd(TODAY, 8) })).status).toBe(400)
+    expect((await call(k, 'POST', '/v1/today/commit', { day: TODAY })).status).toBe(400)
+    expect((await call(keyAro, 'POST', '/v1/today/commit')).status).toBe(403)
+  })
+
+  it("A's commit never touches B's day", async () => {
+    const { data } = await admin.from('day_plans').select('id').eq('user_id', B.id)
+    expect(data).toHaveLength(0)
+  })
+})
+
 describe('scopes and validation', () => {
   it('a read-only key cannot write (403) but can read', async () => {
     expect((await call(keyAro, 'POST', '/v1/blocks', { title: 'Nope' })).status).toBe(403)

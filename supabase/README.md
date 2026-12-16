@@ -95,7 +95,7 @@ agent-api/
 │   ├── context.ts      per-request context, validation, labels
 │   ├── queries.ts      shared reads and column snapshots
 │   └── resolve.ts      "the workout block" → one of the caller's rows
-├── endpoints/          read · blocks · tasks · logging · workouts · structure · nutrition
+├── endpoints/          read · blocks · tasks · logging · workouts · structure · nutrition · plan
 ├── next.ts             pure logic, unit-tested by vitest
 └── openapi.ts          the published spec (GET /v1/openapi.json)
 ```

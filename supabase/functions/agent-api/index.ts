@@ -2,6 +2,7 @@
 // read LifeHub with a personal key from Settings → Connected assistants.
 //
 //   GET   /v1/me | today | next | week | goals | tasks | metrics | journal
+//   POST  /v1/today/commit
 //   POST  /v1/blocks · /v1/tasks · /v1/track · /v1/journal · /v1/workouts
 //   PATCH /v1/blocks/:id · /v1/tasks/:id
 //   POST  /v1/blocks/:id/complete|drop · /v1/tasks/:id/complete|drop
@@ -45,7 +46,7 @@
 //   core/queries.ts   shared read queries and column snapshots
 //   core/resolve.ts   "the workout block" -> one of the caller's rows
 //   endpoints/*.ts    one file per area (read, blocks, tasks, logging,
-//                     workouts, structure, nutrition)
+//                     workouts, structure, nutrition, plan)
 //   next.ts           pure logic (no Deno APIs), unit-tested by vitest
 //   openapi.ts        the published spec, checked against ROUTES by a test
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
@@ -62,6 +63,7 @@ import * as logging from "./endpoints/logging.ts"
 import * as workouts from "./endpoints/workouts.ts"
 import * as structure from "./endpoints/structure.ts"
 import * as nutrition from "./endpoints/nutrition.ts"
+import * as plan from "./endpoints/plan.ts"
 
 const DOCS_URL = "https://github.com/Nhill5/lifemap/blob/main/docs/agent-api.md"
 
@@ -80,6 +82,7 @@ const R = (method: Route["method"], pattern: string, run: Handler): Route => ({
 const ROUTES: Route[] = [
   R("GET", "/v1/me", read.me), R("GET", "/v1/today", read.today), R("GET", "/v1/next", read.next), R("GET", "/v1/week", read.week),
   R("GET", "/v1/goals", read.goals), R("GET", "/v1/tasks", read.tasks), R("GET", "/v1/metrics", read.metrics), R("GET", "/v1/journal", read.journal),
+  R("POST", "/v1/today/commit", plan.commitDay),
   R("POST", "/v1/blocks", blocks.createBlock),
   R("PATCH", "/v1/blocks/:ref", blocks.patchBlock),
   R("POST", "/v1/blocks/:ref/complete", ctx => blocks.blockStatus(ctx, "done")),

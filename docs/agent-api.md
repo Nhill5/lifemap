@@ -107,6 +107,7 @@ Before noon on a day you haven't committed, it suggests committing the plan.
 | `POST /v1/track` | `sub_goal` (id or title), `date?`, `rating?` (`hit`/`close`/`missed`), `value?` | Logs a daily tracker. A value with no rating is rated against the daily target: at or above it is hit, 75% or more is close. |
 | `POST /v1/goals/{ref}/progress` | `value`, `date?` | Records the goal's current value (one per day) and returns the new pace |
 | `POST /v1/journal` | `body`, `date?`, `scope?` | Adds to that day's journal; never overwrites |
+| `POST /v1/today/commit` | `date?` (yesterday to 7 days ahead, default today) | Commits the day's plan, like the Commit button: first adds the day's fixed-day recurring blocks that aren't on it yet. Consistency only counts committed days. Already committed: 200 and nothing changes. Logged, but not undoable. |
 | `POST /v1/workouts` | `date?`, `name?`, `block?`, `exercises: [{exercise, sets: [{reps, weight?, unit?}]}]` | Logs a workout. Exercises are matched by name; linking `block` marks it done; reports PRs. |
 
 ```bash
