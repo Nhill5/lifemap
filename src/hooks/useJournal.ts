@@ -1,3 +1,8 @@
+/*
+ * The light journal behind the evening and weekly mirrors.
+ * Used by EveningMirrorPage and WeeklyMirrorPage. Reads and writes journal_entries,
+ * one per date and scope ('day' or 'week').
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

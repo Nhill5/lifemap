@@ -1,3 +1,7 @@
+/* Wraps each page inside AppShell and replays the entrance animation when the
+ * route changes: it drops the "seen" class, then adds it back two frames later
+ * so the .reveal elements (index.css) fade and slide in again. The 80ms timeout is a fallback for
+ * when requestAnimationFrame is throttled (e.g. a background tab). */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 interface ScreenWrapProps {

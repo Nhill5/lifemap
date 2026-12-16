@@ -1,3 +1,9 @@
+/*
+ * Everything the weekly mirror (/mirror/weekly) shows for this Mon-Sun week:
+ * life GPA, per-bucket scores, the one gap, wins and a weekday slip pattern.
+ * Used by WeeklyMirrorPage. Reads blocks, day_plans and buckets, then reuses
+ * computeConsistency over just this week.
+ */
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -43,6 +49,8 @@ const empty: WeeklyMirror = {
   panorama: [], gap: null, wins: [], comeback: false, totalDone: 0, pattern: null,
 }
 
+/** Builds the weekly mirror for the current week. All copy (headline, pattern)
+ *  is generated here, so the page only lays it out. */
 export function useWeeklyMirror(): WeeklyMirror {
   const { user } = useAuth()
   const today = useToday()

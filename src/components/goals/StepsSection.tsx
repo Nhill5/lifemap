@@ -1,3 +1,6 @@
+/* "Steps" card on a bucket's detail page and the Goals screen (BucketDetailPage,
+ * BucketsPage). Steps are sub-goals that never become calendar blocks; data and
+ * writes come from useSteps, grouping and date labels from lib/steps.ts. */
 import { useState, type CSSProperties, type FormEvent } from 'react'
 import { useSteps } from '@/hooks/useSteps'
 import { groupSteps, stepDateLabel } from '@/lib/steps'
@@ -36,6 +39,8 @@ export function StepsSection({ bucketId, goals, color, today }: StepsSectionProp
     if (ok) { setTitle(''); setDate('') }   // keep what they typed if it didn't save
   }
 
+  // One step row: tick, title (plus its goal when the bucket has several), an
+  // inline date editor, and remove.
   const row = (s: SubGoal) => {
     const done = s.status === 'achieved'
     const label = s.target_date ? stepDateLabel(s.target_date, today) : null

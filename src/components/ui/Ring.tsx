@@ -1,3 +1,5 @@
+/* Progress ring drawn purely in CSS (the .ring class reads --p and --c).
+ * Used by MeterTile. */
 import type { CSSProperties } from 'react'
 
 interface RingProps {

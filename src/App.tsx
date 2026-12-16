@@ -1,3 +1,9 @@
+/* App root: the router plus the global providers.
+ * Every route except /login sits behind ProtectedRoute (which also sends
+ * new users to /onboarding); / and unknown paths land on /now. Provider order
+ * matters: everything below Auth can call useAuth(), and Celebration wraps
+ * Unlocks so earning a feature can fire a bloom. FocusTimer and ReloadPrompt float
+ * above every screen. */
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { SettingsProvider } from '@/contexts/SettingsContext'

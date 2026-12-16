@@ -1,3 +1,5 @@
+/* A small ring meter with a value and label, used for track-it numbers on the
+ * bucket detail page (BucketDetailPage). The ring itself is Ring.tsx. */
 import { Ring } from './Ring'
 
 export interface MeterData {

@@ -1,3 +1,8 @@
+/*
+ * Saved workout routines (templates) and their exercise lists.
+ * Used by WorkoutBookPage and WorkoutPage. Reads and deletes workout_templates;
+ * templates are created from a session by useWorkout.saveAsTemplate.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

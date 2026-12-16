@@ -1,3 +1,6 @@
+/* The one typed Supabase client the whole front end shares (hooks import it
+ * directly; there is no API layer). Only the public URL and anon key are used
+ * here, so every query runs as the signed-in user and RLS does the scoping. */
 import { createClient } from '@supabase/supabase-js'
 import type { Database } from './database.types'
 

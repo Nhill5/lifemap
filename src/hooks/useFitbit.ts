@@ -1,3 +1,9 @@
+/*
+ * Fitbit connection status and today's synced metrics for Settings.
+ * Used by SettingsPage. Reads fitbit_connections and fitbit_data; connect() goes
+ * through the fitbit-auth edge function (OAuth tokens never reach the client) and
+ * sync() calls fitbit-sync.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

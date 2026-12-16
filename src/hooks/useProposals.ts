@@ -1,3 +1,9 @@
+/*
+ * What the plan suggests adding to a day, from schedule-it sub-goals.
+ * Used by DayPage, NowPage, EveningMirrorPage and BucketDetailPage. Reads active
+ * schedule_it sub_goals (archived buckets excluded) and the week's blocks; accepting
+ * a proposal inserts a 'sub_goal' block.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

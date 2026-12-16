@@ -1,3 +1,6 @@
+/* "What changed" card on the Today screen (NowPage): the latest writes made by
+ * connected assistants through the agent API, read from agent_actions via
+ * useAgentActions, with Undo where the server can restore the change. */
 import { Link } from 'react-router-dom'
 import { useAgentActions } from '@/hooks/useAgentActions'
 

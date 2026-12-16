@@ -1,3 +1,5 @@
+/* Back button plus optional title row for detail pages that don't get the
+ * AppShell page header (BucketDetailPage, BucketNotesPage, WorkoutPage). */
 import type { CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/ui/Icon'

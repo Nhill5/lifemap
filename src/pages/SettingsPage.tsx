@@ -1,3 +1,8 @@
+/* Settings (/settings). A single column of cards: accountability dial, motion,
+ * theme (all via SettingsContext), password, Fitbit (useFitbit), connected
+ * assistants / agent API keys (useApiKeys), data export and account deletion
+ * (useAccountData), and push notification timing (useNotifications plus the
+ * profile's notification_windows and quiet_hours columns). */
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -64,7 +69,8 @@ export function SettingsPage() {
     } finally { setPwdBusy(false) }
   }
 
-  // Notifications
+  // Notifications. The time fields start at these defaults and are replaced by
+  // whatever the profile row holds once it loads.
   const notif = useNotifications()
   const [morning, setMorning] = useState('07:30')
   const [evening, setEvening] = useState('21:00')
@@ -323,6 +329,7 @@ export function SettingsPage() {
 /*  "Done"; after that the UI knows the prefix and nothing more.        */
 /* ------------------------------------------------------------------ */
 
+// Formatting helpers for the key list ("last used 3h ago", "Revoked Jun 4")
 function timeAgo(iso: string): string {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
   if (s < 60) return 'just now'
@@ -395,6 +402,10 @@ function YourData() {
   )
 }
 
+/**
+ * Create and revoke agent API keys (lm_live_…) for the agent API. Keys are
+ * read-only unless "Allow changes" adds the write scope. Revoke takes two taps.
+ */
 function ConnectedAssistants() {
   const api = useApiKeys()
   const [name, setName] = useState('Muse')

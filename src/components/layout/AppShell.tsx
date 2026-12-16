@@ -1,3 +1,6 @@
+/* The app frame every signed-in page renders inside: left nav rail on desktop,
+ * bottom tab bar on phones, the shared page header, and the QuickLog sheet.
+ * Detail pages skip the header (no entry in TITLES) and use BackBar instead. */
 import { useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Icon } from '@/components/ui/Icon'
@@ -37,6 +40,7 @@ const TITLES: Record<string, string> = {
   '/mirror/evening': 'Evening mirror',
 }
 
+/* Routes that read better in a narrower centered column (forms and lists). */
 const NARROW_ROUTES = ['/settings', '/mirror', '/onboarding', '/activity']
 
 function todayLabel() {
@@ -63,6 +67,8 @@ export function AppShell({ children, actions }: AppShellProps) {
         <button className="logo" aria-label="LifeHub, go to Today" onClick={() => navigate('/now')}>
           <BrandMark size={30} />
         </button>
+        {/* The rail shows the first four tabs, then extra destinations the tab bar
+            has no room for, with Settings pinned to the bottom. */}
         {DESTS.slice(0, 4).map(d => (
           <NavLink key={d.to} to={d.to} title={d.label} aria-label={d.label} className={d.match(pathname) ? 'on' : ''}>
             <Icon name={d.icon} size={20} stroke={1.75} />

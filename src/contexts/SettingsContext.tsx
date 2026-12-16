@@ -1,3 +1,7 @@
+/* Device-local display preferences (motion, atmosphere, breathing, theme,
+ * dial), kept in localStorage under `lm.settings` rather than the database so
+ * they apply before sign-in and differ per device. The provider applies them
+ * as CSS variables, body classes and <html data-theme>. Edited on /settings. */
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { AppSettings } from '@/types'
 

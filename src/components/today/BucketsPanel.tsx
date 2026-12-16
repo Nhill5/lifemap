@@ -1,3 +1,6 @@
+/* Buckets card on the Today screen (NowPage, /now): one water vessel per
+ * bucket, filled from useBucketFills, with the dashed pace line and a one-line
+ * summary from lib/fill.ts. Each bucket links to its detail page. */
 import { Link } from 'react-router-dom'
 import { BucketVessel } from '@/components/ui/BucketVessel'
 import { useBucketFills, type BucketFillRow } from '@/hooks/useBucketFills'
@@ -5,13 +8,14 @@ import { fillSummary } from '@/lib/fill'
 import { accent } from '@/lib/accent'
 import { Icon } from '@/components/ui/Icon'
 
+/** The line under each vessel: weekly count when the fill comes from the week's plan, pace when it comes from a goal target. */
 function caption(r: BucketFillRow): string {
   if (r.fill.source === 'week') return `${r.weekDone} of ${r.weekTarget} this week`
   if (r.fill.source === 'goal') return r.paceLabel
   return 'Add a target or weekly plan'
 }
 
-/** The five buckets filling with water, with the plan line and a one-line read. */
+/** Every bucket filling with water, with the plan line and a one-line read. */
 export function BucketsPanel() {
   const { fills, loading } = useBucketFills()
   if (loading && fills.length === 0) return <section className="td-buckets td-card" aria-busy="true" style={{ minHeight: 220 }} />

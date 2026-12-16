@@ -1,3 +1,6 @@
+/* The Week screen's calendar (WeekPage, /week). WeekPage passes the week's
+ * blocks from useBlocks; tapping a block or a day header opens that day, and
+ * tapping a gap creates a block there. */
 import { type CSSProperties } from 'react'
 import { accent } from '@/lib/accent'
 import { formatTime, timeToMinutes } from '@/hooks/useClock'
@@ -57,6 +60,8 @@ export function WeekGrid({
   const untimedOn = (date: string) => untimed.filter(b => b.date === date)
   const hasUntimed = untimed.length > 0
 
+  // Only taps on the bare column create a block; taps on a block bubble up here
+  // and are ignored by the target check.
   function createAt(e: React.MouseEvent<HTMLDivElement>, date: string) {
     if (e.target !== e.currentTarget) return
     const rect = e.currentTarget.getBoundingClientRect()

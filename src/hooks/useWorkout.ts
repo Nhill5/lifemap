@@ -1,3 +1,10 @@
+/*
+ * One gym session: its exercises, sets, "last time" and PRs.
+ * Used by WorkoutPage (/workout, /workout/:blockId, /workout/session/:sessionId).
+ * Reads and writes workouts, workout_exercises, workout_sets and templates. The
+ * workout row is created lazily on first edit, and for a block-bound session
+ * that also marks the gym block done.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -56,6 +63,11 @@ export interface UseWorkoutOpts {
   sessionId?: string
 }
 
+/**
+ * Load and edit a workout session. Which session depends on opts: an explicit
+ * sessionId, else the one bound to blockId, else today's latest blockless one.
+ * If none exists yet, nothing is written until the first edit (ensureWorkout).
+ */
 export function useWorkout(opts: UseWorkoutOpts = {}) {
   const { blockId, sessionId } = opts
   const { user } = useAuth()

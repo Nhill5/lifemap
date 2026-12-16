@@ -1,3 +1,6 @@
+/* Rest timer bar on the workout session screen (WorkoutPage). The last chosen
+ * preset is remembered in localStorage; the countdown and chime come from
+ * useCountdown and lib/chime.ts. */
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCountdown, fmtClock } from '@/hooks/useCountdown'
 import { warmAudio } from '@/lib/chime'

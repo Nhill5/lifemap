@@ -1,3 +1,6 @@
+/* The Day screen's time canvas (DayPage, /day). DayPage feeds it timed blocks
+ * from useBlocks and handles the create/move/resize callbacks; layout math
+ * lives in lib/timeline.ts so it can be unit tested. */
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { accent } from '@/lib/accent'
 import { formatTime, timeToMinutes, formatTimeRange } from '@/hooks/useClock'
@@ -61,6 +64,8 @@ export function DayTimeline({
   const trackRef = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<DragState | null>(null)
 
+  // A block's span in minutes. Blocks without an end time draw as an hour, and
+  // nothing is shorter than one snap step.
   const spanOf = (b: RichBlock) => {
     const startMin = timeToMinutes(b.start_time!)
     const endMin = b.end_time ? timeToMinutes(b.end_time) : startMin + 60
@@ -72,6 +77,8 @@ export function DayTimeline({
     const endMin = g.fromEnd ? timeToMinutes(g.fromEnd) : startMin + 60
     return { g, startMin, endMin: Math.max(endMin, startMin + SNAP_MIN) }
   })
+  // Ghosts count toward the visible range so an assistant's "moved from" outline
+  // is never scrolled out of the canvas.
   const { from, to } = visibleHourRange([...blocks.map(spanOf), ...ghostSpans], { nowMin })
   const fromMin = from * 60
   const height = (to - from) * PX_PER_HOUR
@@ -124,6 +131,7 @@ export function DayTimeline({
     setDrag(d => {
       if (!d || d.pointerId !== e.pointerId) return d
       const dy = y - d.originY
+      // A 4px dead zone keeps a plain tap on the grip from counting as a drag.
       if (!d.moved && Math.abs(dy) < 4) return d
       const deltaMin = pxToMin(dy)
 
@@ -276,6 +284,7 @@ function minLabel(min: number): string {
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
 
+/** Duration readout shown while resizing, e.g. "45 min" or "1h 30m". */
 function durationLabel(min: number): string {
   const h = Math.floor(min / 60)
   const m = min % 60

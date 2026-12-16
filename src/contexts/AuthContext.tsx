@@ -1,3 +1,8 @@
+/* Auth state for the whole app: the Supabase session, the user's `profiles`
+ * row, and the sign-in / sign-up / reset actions LoginPage and SettingsPage
+ * call. Hooks read `user.id` from useAuth() to scope queries. The profile
+ * load is tracked per user so "signed in, profile not loaded yet" is never
+ * mistaken for a brand-new account (ProtectedRoute relies on this). */
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'

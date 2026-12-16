@@ -1,3 +1,8 @@
+/* Week zoom (/week): seven days side by side in WeekGrid, per-bucket consistency
+ * rings for the week, and an All / Majors filter. Locked until earned (see
+ * UnlocksContext). Unlike Day, this page queries blocks and day_plans directly
+ * and rebuilds the same RichBlock shape that useBlocks produces. Tapping a day or
+ * an empty slot hands off to /day with ?date= (and ?at= for a new block). */
 import { useState, useEffect, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -43,6 +48,8 @@ interface BucketScore {
   pct: number | null // null = no data
 }
 
+/** This week's done / (done + missed) ratio, overall and per bucket. Only
+ *  committed days count, so an unplanned day can't drag the score down. */
 function computeScores(
   blocks: RichBlock[],
   plans: DayPlan[],
@@ -138,6 +145,7 @@ function WeekLocked({ daysToGo }: { daysToGo: number }) {
   )
 }
 
+/** The unlocked week: navigation, rings, filter and grid for the chosen week. */
 function WeekView() {
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -156,6 +164,8 @@ function WeekView() {
   const [plans, setPlans] = useState<DayPlan[]>([])
   const [loading, setLoading] = useState(true)
 
+  // Load the week's blocks (joined to their task or sub-goal for bucket info)
+  // and its day_plans, then flatten into RichBlock like useBlocks does.
   useEffect(() => {
     if (!user) { setLoading(false); return }
     setLoading(true)

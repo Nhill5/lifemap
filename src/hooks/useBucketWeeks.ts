@@ -1,3 +1,9 @@
+/*
+ * Done-block counts per bucket for the last N weeks.
+ * Used by BucketsPage (the Goals tab) for the week-by-week bars. Reads done
+ * blocks, resolving each block's bucket through its task or sub-goal; the
+ * bucketing by week is the pure countByWeek in lib/weeks.ts.
+ */
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

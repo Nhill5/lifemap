@@ -1,3 +1,8 @@
+/* Workout logger. One component serves three routes: /workout (today's
+ * session), /workout/:blockId (a session opened from a Day block) and
+ * /workout/session/:sessionId (a past session from the workout book). useWorkout
+ * resolves which session to load; this page logs sets, shows last time's numbers
+ * to beat, celebrates PRs, and starts the rest timer after each logged set. */
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -280,6 +285,7 @@ function ExerciseCard({
 /*  Add-exercise picker                                                 */
 /* ------------------------------------------------------------------ */
 
+/** Pick an exercise from the user's library, or create a new one inline. */
 function AddExercise({ onPick }: { onPick: (exerciseId: string) => void }) {
   const { exercises, addExercise } = useExercises()
   const [sel, setSel] = useState('')
@@ -426,6 +432,7 @@ export function WorkoutPage() {
     })
   }, [wo.loading, templateParam]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // PR detection happens in useWorkout; the page only turns a PR into a celebration.
   async function handleAddSet(ex: SessionExercise, reps: number | null, weight: number | null, unit: 'lb' | 'kg') {
     const isPr = await wo.addSet(ex, reps, weight, unit)
     if (isPr && weight != null) {

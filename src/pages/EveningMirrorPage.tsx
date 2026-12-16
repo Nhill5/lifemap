@@ -1,3 +1,8 @@
+/* Evening mirror (/mirror/evening): the end-of-day check-in. You flag any
+ * missed blocks (assume-adherence: everything else counts as done), rate track-it
+ * targets, write one optional journal line, and glance at tomorrow's proposals.
+ * Fed by useBlocks, useTrackIt, useJournal and useProposals; the headline comes
+ * from eveningLine() in lib/honestLine. */
 import { useState, useEffect, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -130,7 +135,7 @@ export function EveningMirrorPage() {
 
   const [finishing, setFinishing] = useState(false)
 
-  // Consider committed-ish blocks only (exclude moved/dropped)
+  // Consider committed-ish blocks only (moved blocks are excluded)
   const dayBlocks = blocksHook.blocks.filter(b => b.status !== 'moved')
   const missedBlocks = dayBlocks.filter(b => b.status === 'missed').length
   const doneBlocks = dayBlocks.length - missedBlocks
@@ -144,6 +149,7 @@ export function EveningMirrorPage() {
     trackHit,
   })
 
+  // Confirming flips any still-planned blocks to done, then saves the journal line.
   async function finish() {
     setFinishing(true)
     try {

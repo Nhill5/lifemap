@@ -1,3 +1,6 @@
+/* A bucket card with name, state, chief goal, sub-goals and a pace bar.
+ * Currently not imported anywhere; the Today and Goals screens use BucketVessel
+ * instead. Parked buckets show as "Resting" and hide the bar. */
 import type { CSSProperties } from 'react'
 import type { Bucket, ChiefGoal, SubGoal } from '@/types'
 

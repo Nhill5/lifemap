@@ -1,3 +1,8 @@
+/*
+ * Past workout sessions for the Training tab's "book" (/workouts).
+ * Used by WorkoutBookPage. Reads workouts with nested exercises and sets to build
+ * per-session summaries; createWorkout starts a blockless session for today.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

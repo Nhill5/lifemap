@@ -1,3 +1,9 @@
+/*
+ * Provenance marks for the Day view: which blocks an assistant created today,
+ * and ghosts where it moved blocks from. Used by DayPage. Reads agent_actions for
+ * blocks, then checks the moved blocks' current rows so stale ghosts are hidden.
+ * The matching logic is pure and lives in lib/provenance.ts.
+ */
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

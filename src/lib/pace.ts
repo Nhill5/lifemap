@@ -1,3 +1,8 @@
+/* Outcome pace for a chief goal: compares where a measured value (weight,
+ * GPA, savings...) is against a straight line from baseline to target by the
+ * deadline, and projects a landing date. Pure; shown on Bucket detail and
+ * mirrored in the agent API (supabase/functions/agent-api/next.ts). Copy is
+ * warm by design: "behind pace", never a failure state. */
 import type { ChiefGoal, ChiefGoalProgress } from '@/types'
 
 export interface PaceResult {

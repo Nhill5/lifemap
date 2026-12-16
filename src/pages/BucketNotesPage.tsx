@@ -1,3 +1,7 @@
+/* Bucket notes: freeform sketches attached to a bucket. Two routes live here:
+ * /buckets/:id/notes (the list, BucketNotesPage) and /buckets/:id/notes/:noteId
+ * (the canvas, NoteEditorPage). Data comes from useBucketNotes / useBucketNote;
+ * drawing is SketchCanvas, and scenes autosave with a short debounce. */
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -112,6 +116,8 @@ export function NoteEditorPage() {
 
   useEffect(() => { if (note) setTitle(note.title ?? '') }, [note])
 
+  // Debounced autosave: every stroke resets a 700ms timer, and the latest
+  // scene is kept in a ref so the save always writes the newest state.
   function onSceneChange(scene: SceneElement[]) {
     if (!noteId) return
     latestScene.current = scene

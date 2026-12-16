@@ -1,3 +1,8 @@
+/*
+ * Bucket-colored dots for the date strip above the calendar.
+ * Used by DayStrip. Reads planned and done blocks in a date range, resolving each
+ * block's bucket color through its task or sub-goal.
+ */
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

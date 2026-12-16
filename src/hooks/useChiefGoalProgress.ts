@@ -1,3 +1,8 @@
+/*
+ * Measured values over time for one chief goal (e.g. weight, mile time).
+ * Used by BucketDetailPage for the progress chart and the "log today's value" input.
+ * Reads and upserts chief_goal_progress (one row per goal per date).
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

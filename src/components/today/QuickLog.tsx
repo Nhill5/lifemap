@@ -1,3 +1,6 @@
+/* The "Log something" sheet, opened by the + button in the Today header.
+ * Mounted once in AppShell. Each row just navigates to the screen that does the
+ * logging (some with ?at= / ?add=1 / #water hints that the target page reads). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Sheet } from '@/components/ui/Sheet'

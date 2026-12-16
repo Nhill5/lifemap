@@ -1,3 +1,8 @@
+/*
+ * Track-it sub-goals and today's coarse rating for each.
+ * Used by EveningMirrorPage. Reads active track_it sub_goals (with bucket color)
+ * and the date's track_logs; setRating inserts or updates one track_logs row.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

@@ -1,3 +1,5 @@
+/* Browser entry point: mounts <App /> into #root and pulls in the global
+ * stylesheet (design tokens live in index.css). */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'

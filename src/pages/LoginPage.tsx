@@ -1,3 +1,7 @@
+/* Login screen (/login), the only public route. Three modes share one form:
+ * password sign-in, sign-up, and a magic link (email OTP). All calls go through
+ * AuthContext; once a session exists this page redirects to /now. Errors use
+ * --warm, never red (the palette never punishes). */
 import { useState } from 'react'
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
@@ -28,10 +32,12 @@ export function LoginPage() {
 
   if (session) return <Navigate to="/now" replace />
 
+  // Switching modes clears messages and the password so nothing leaks between forms.
   function reset(next: Mode) {
     setMode(next); setErr(null); setNotice(null); setPassword('')
   }
 
+  // Shared busy/error wrapper for every auth call.
   async function run(fn: () => Promise<void>) {
     setBusy(true); setErr(null); setNotice(null)
     try { await fn() } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong') } finally { setBusy(false) }

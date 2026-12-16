@@ -1,3 +1,6 @@
+/* Nutrition summary card on the Today screen (NowPage). Reads today's meals and
+ * plan from useNutrition and reuses the pace helpers from lib/nutrition.ts and
+ * NutritionPage. Renders nothing until there is a plan or a logged meal. */
 import { Link } from 'react-router-dom'
 import { BucketVessel } from '@/components/ui/BucketVessel'
 import { useNutrition } from '@/hooks/useNutrition'
@@ -9,6 +12,7 @@ export function NutritionCard({ today }: { today: string }) {
   const n = useNutrition(today)
   if (n.loading || (!n.plan && n.meals.length === 0)) return null
   const t = dayTotals(n.meals)
+  // Minutes into the day, used to place the pace line on each vessel.
   const minute = paceMinute(today, today)
   const next = nextMeal(n.meals, minute)
   const rows = [

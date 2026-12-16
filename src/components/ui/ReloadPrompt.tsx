@@ -1,3 +1,5 @@
+/* PWA update banner, mounted once in App.tsx. Works with vite-plugin-pwa's
+ * service worker registration (see vite.config). */
 import { type CSSProperties } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 
@@ -12,6 +14,8 @@ export function ReloadPrompt() {
     needRefresh: [needRefresh],
     updateServiceWorker,
   } = useRegisterSW({
+    // Runs once per page load, so the interval and listener below live for the
+    // life of the app and are never torn down.
     onRegisteredSW(_swUrl, reg) {
       if (!reg) return
       const check = () => { reg.update().catch(() => {}) }

@@ -1,3 +1,9 @@
+/*
+ * Web Push opt-in for this device.
+ * Used by SettingsPage. Subscribes through the service worker's PushManager and
+ * stores the subscription in push_subscriptions; the send-notification edge
+ * function does the actual sending.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -10,6 +16,11 @@ import { urlBase64ToUint8Array } from '@/lib/notifications'
 const VAPID_PUBLIC = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)
   || 'BHMF4Jmr4nwqU4Pdeh5KQyUzBVWxKyLjptUD6NN40a-gG1cGUXXC9dqRxOlk8A-VAiKzJ2PcPXVsEUBZRMwrLI8'
 
+/**
+ * Push state for this browser: support, permission and whether a subscription
+ * exists. enable() asks permission, subscribes and saves the endpoint;
+ * disable() removes the row first, then unsubscribes.
+ */
 export function useNotifications() {
   const { user } = useAuth()
   const supported = typeof window !== 'undefined'

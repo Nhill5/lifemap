@@ -1,3 +1,9 @@
+/*
+ * The live wall clock plus small "HH:MM" time helpers.
+ * useClock drives the now-line and current block on NowPage, DayPage and the
+ * timelines; the helpers are shared by useBlocks, useProposals and lib/recurrence.
+ * No database access.
+ */
 import { useState, useEffect } from 'react'
 
 function nowHHMM(): string {
@@ -56,6 +62,7 @@ export function minutesToTime(mins: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
+/** "HH:MM" plus minutes. Wraps past midnight (unlike minutesToTime, which clamps). */
 export function addMinutes(hhmm: string, mins: number): string {
   const total = timeToMinutes(hhmm) + mins
   const h = Math.floor(total / 60) % 24

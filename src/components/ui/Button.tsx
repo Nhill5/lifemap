@@ -1,3 +1,5 @@
+/* Shared button with the app's .btn styles from index.css. The "accent" variant
+ * takes a bucket color (usually accent(slot)) through the --c CSS variable. */
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

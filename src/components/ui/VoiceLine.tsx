@@ -1,3 +1,5 @@
+/* A line of "voice" copy (the .voice-line class, Fraunces font). Used on
+ * onboarding and the evening and weekly mirrors. */
 import type { CSSProperties, ReactNode } from 'react'
 
 interface VoiceLineProps {

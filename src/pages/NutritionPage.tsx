@@ -1,3 +1,8 @@
+/* Nutrition screen (/nutrition): one day's macros and water against the active
+ * diet phase, the meal list (planned, eaten, skipped), and a 7-day table. Data
+ * comes from useNutrition(date); pace math lives in lib/nutrition. ?date= picks
+ * the day, ?add=1 opens the add-food sheet, and #water scrolls to the water vessel.
+ * MACROS, hhmm and paceMinute are exported for the Today NutritionCard. */
 import { useMemo, useState, useEffect } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { Icon } from '@/components/ui/Icon'
@@ -52,6 +57,7 @@ export function NutritionPage() {
   const [adding, setAdding] = useState(params.get('add') === '1')
   const [minute, setMinute] = useState(() => paceMinute(date, today))
 
+  // Re-tick the pace line once a minute, but only while viewing today.
   useEffect(() => {
     setMinute(paceMinute(date, today))
     if (date !== today) return
@@ -70,6 +76,7 @@ export function NutritionPage() {
   const wake = profile?.wake_time?.slice(0, 5) || '07:00'
   const sleep = profile?.sleep_time?.slice(0, 5) || '22:00'
 
+  // 1-based day within the diet phase, and the phase length when it has an end date.
   const phaseDay = plan ? Math.floor((Date.parse(date) - Date.parse(plan.start_date)) / 86_400_000) + 1 : 0
   const phaseLen = plan?.end_date ? Math.floor((Date.parse(plan.end_date) - Date.parse(plan.start_date)) / 86_400_000) + 1 : null
 

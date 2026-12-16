@@ -1,3 +1,9 @@
+/*
+ * Bucket lifecycle after onboarding: list, create, archive.
+ * Used by BucketsPage and BucketDetailPage. Reads buckets and profiles.max_buckets
+ * (5 by default, 6 opens the teal slot); writes buckets and clears future
+ * recurring blocks of the archived bucket's sub_goals.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

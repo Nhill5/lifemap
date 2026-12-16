@@ -1,3 +1,8 @@
+/*
+ * How full each bucket's vessel is: useBucketPanorama plus chief-goal progress,
+ * folded through lib/pace and lib/fill. Used by BucketsPage, BucketDetailPage and
+ * the BucketsPanel on Today. Reads chief_goal_progress for every chief goal.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

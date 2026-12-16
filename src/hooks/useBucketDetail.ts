@@ -1,3 +1,10 @@
+/*
+ * Everything the bucket detail screen (/buckets/:id) shows and edits.
+ * Used by BucketDetailPage. Reads buckets, chief_goals (active and ended),
+ * sub_goals, today's track_logs and this week's blocks; writes goals, sub-goals,
+ * events (goal achieved), and recurring blocks via lib/recurrence. Chief swaps go
+ * through the set_primary_chief_goal RPC so the one-primary index never trips.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -75,6 +82,8 @@ export interface BucketDetail {
   refetch(): void
 }
 
+/** Load one bucket's goal tree and this week's progress, and expose its edits.
+ *  Every write ends in refetch(), so the screen always reflects the database. */
 export function useBucketDetail(bucketId: string | undefined): BucketDetail {
   const { user } = useAuth()
   const today = useToday()

@@ -1,3 +1,7 @@
+/* The animated water bucket used across the app to show how full a bucket (or a
+ * nutrition target) is: Today (BucketsPanel, NutritionCard), Goals, bucket
+ * detail and Nutrition. Animation lives in index.css, driven by the CSS
+ * variables set here. */
 import type { CSSProperties } from 'react'
 
 interface BucketVesselProps {

@@ -1,3 +1,9 @@
+/* Day screen (/day, optional ?date=YYYY-MM-DD). A continuous time canvas
+ * (DayTimeline) for timed blocks, an "Anytime" rail for untimed to-dos, a
+ * per-bucket time split, and the commit card. Every block action lives in one
+ * bottom Sheet (view, edit, add). Data: useBlocks, useDayPlan, useProposals.
+ * Picking "Repeat" in the add form creates a schedule_it sub-goal instead of a
+ * single block and materializes it across the calendar right away. */
 import { useState, useRef, useEffect, type CSSProperties } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -22,6 +28,8 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
 import type { Bucket, BlockStatus } from '@/types'
 
+/** Order-insensitive equality for weekday lists, so the Daily/Weekdays
+ *  presets light up when the user picks the same days by hand. */
 function sameSet(a: number[], b: number[]) {
   return a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i])
 }
@@ -296,9 +304,8 @@ export function DayPage() {
 
   const closeSheet = () => { setSheet(null); setConfirmDelete(false) }
 
-  /* ?at=HH:MM — arriving from a tapped slot on the Week grid. Open the add form
-     on that time once, then drop the param so a refresh doesn't reopen it. */
-  /* ?add=1 — from the quick log: open the untimed to-do form once. */
+  /* ?add=1 — from the quick log: open the untimed to-do form once, then drop
+     the param so a refresh doesn't reopen it. */
   const addParam = params.get('add')
   useEffect(() => {
     if (addParam !== '1') return
@@ -306,6 +313,8 @@ export function DayPage() {
     setParams(dateParam === today ? {} : { date: dateParam }, { replace: true })
   }, [addParam, dateParam, today, setParams])
 
+  /* ?at=HH:MM — arriving from a tapped slot on the Week grid. Open the add form
+     on that time once, then drop the param so a refresh doesn't reopen it. */
   const atParam = params.get('at')
   useEffect(() => {
     if (!atParam || !/^\d{2}:\d{2}$/.test(atParam)) return
@@ -380,6 +389,8 @@ export function DayPage() {
     } finally { setCommitting(false) }
   }
 
+  // Blocks an assistant created or moved (via the agent API) get marked on the
+  // timeline. The second arg is a change key so marks refetch when blocks shift.
   const marks = useAgentMarks(dateParam, blocksHook.blocks.map(b => `${b.id}:${b.start_time}:${b.status}`).join('|'))
   const bucketById = Object.fromEntries(buckets.map(b => [b.id, b]))
   const isLoading = blocksHook.loading || dayPlan.loading
@@ -628,7 +639,7 @@ function BlockDetail({
         </div>
       )}
 
-      {/* Primary: how it went */}
+      {/* Primary: how it went. Any logged status can be undone back to planned. */}
       {block.status === 'planned' ? (
         <div style={{ display: 'flex', gap: 8 }}>
           <Button variant="primary" onClick={() => onSetStatus('done')} style={{ flex: 1 }}>Done ✓</Button>

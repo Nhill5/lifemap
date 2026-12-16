@@ -1,3 +1,6 @@
+/* Activity screen (/activity): the audit log of every change a connected
+ * assistant made through the agent API, grouped by day, with Undo. Data comes
+ * from useAgentActions, which reads agent_actions and calls undo_agent_action(). */
 import { useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import { AppShell } from '@/components/layout/AppShell'
 import { useAgentActions } from '@/hooks/useAgentActions'
@@ -62,6 +65,7 @@ export function ChangeRow({ a, busy, note, onUndo }: { a: AgentAction; busy: boo
   )
 }
 
+/** Lists recent assistant changes, filterable by assistant (key name) when more than one has written. */
 export function ActivityPage() {
   const today = useToday()
   const { actions, loading, busy, message, undo } = useAgentActions()

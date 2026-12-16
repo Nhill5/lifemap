@@ -1,3 +1,9 @@
+/*
+ * Per-bucket sketch notes (freehand strokes and text) for /buckets/:id/notes.
+ * useBucketNotes feeds BucketNotesPage's list; useBucketNote loads one note for
+ * the SketchCanvas editor. Reads and writes bucket_notes; the drawing is stored
+ * as a JSON `scene` array.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

@@ -1,3 +1,8 @@
+/* Full-screen celebration overlay ("bloom") for milestones and level-ups.
+ * Any screen calls useCelebration().celebrate({ tier, title, sub, color });
+ * lib/celebrate.ts decides the tier. Only 'moment' and 'bloom' tiers render
+ * here; 'soft' and 'beat' (task and sub-goal ticks) are deliberately quiet,
+ * so celebrate() ignores them. */
 import {
   createContext,
   useCallback,

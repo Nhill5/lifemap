@@ -1,3 +1,8 @@
+/*
+ * Personal agent API keys (lm_live_...) for Settings, Connected assistants.
+ * Used by SettingsPage. Lists api_keys (never key_hash) and mints or revokes keys
+ * only through the create_api_key / revoke_api_key RPCs.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

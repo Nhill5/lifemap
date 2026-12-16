@@ -1,3 +1,5 @@
+/* Floating focus timer pill, bottom-left on every signed-in screen. Mounted
+ * once in App.tsx; countdown logic comes from useCountdown. Details below. */
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useCountdown, fmtClock } from '@/hooks/useCountdown'
 import { warmAudio } from '@/lib/chime'
@@ -27,6 +29,8 @@ function readSnapshot(): Snapshot | null {
 
 export function FocusTimer() {
   const { user } = useAuth()
+  // Read the saved run once on mount. A saved stopwatch isn't restored (only
+  // countdowns are snapshotted), so that case falls back to Pomodoro.
   const snap = useRef(readSnapshot()).current
 
   const [open, setOpen] = useState(false)

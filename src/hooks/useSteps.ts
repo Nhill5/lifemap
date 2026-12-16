@@ -1,3 +1,8 @@
+/*
+ * A bucket's steps: one-off sub-goals (type 'step') that stay off the calendar.
+ * Used by StepsSection on the bucket screens. Reads and writes sub_goals. notReady
+ * flags a database that doesn't have the step type yet (see lib/steps.ts).
+ */
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

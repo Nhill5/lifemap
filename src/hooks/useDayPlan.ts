@@ -1,3 +1,8 @@
+/*
+ * A day's plan row: whether the user has committed to it yet.
+ * Used by NowPage and DayPage. Reads and writes day_plans. Committing a day matters
+ * because consistency only counts blocks on committed days.
+ */
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -26,6 +31,8 @@ export function useDayPlan(date: string) {
 
   const isCommitted = !!plan?.committed_at
 
+  /** Commit the day: update the existing day_plans row, or create one if the
+   *  day has never been planned. Committed days are what consistency counts. */
   async function commit() {
     if (!user || committing) return
     setCommitting(true)

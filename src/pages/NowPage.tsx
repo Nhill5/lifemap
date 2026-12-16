@@ -1,3 +1,8 @@
+/* Now screen (/now), the default landing route. Answers "what am I doing right
+ * now?": the current or next timed block, yesterday's unsorted leftovers to
+ * triage, recurring blocks waiting on today's commit, and a side column with
+ * nutrition, agent changes and links to the mirrors. Data comes from
+ * useBlocks (today and yesterday), useDayPlan, useProposals and useConsistency. */
 import { useState, useEffect, type CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -16,6 +21,8 @@ import { BucketsPanel } from '@/components/today/BucketsPanel'
 import { ChangesCard } from '@/components/today/ChangesCard'
 import { NutritionCard } from '@/components/today/NutritionCard'
 
+/* A block carried over this many times is a "zombie": the triage card turns
+ * warm and suggests dropping it instead of moving it again. */
 const ZOMBIE_THRESHOLD = 3
 
 /* ------------------------------------------------------------------ */
@@ -143,6 +150,8 @@ const triageBtnStyle: CSSProperties = {
 /*  ProposalCard — a proposed block from a sub-goal cadence             */
 /* ------------------------------------------------------------------ */
 
+/* Fixed-day proposals are pre-included (they land on commit, no button);
+ * cadence proposals show an Add button and their weekly count. */
 function ProposalCard({ proposal, onAccept }: { proposal: Proposal; onAccept?: () => Promise<void> }) {
   const [working, setWorking] = useState(false)
   const c = proposal.bucketColor ? accent(proposal.bucketColor) : 'var(--text-faint)'
@@ -241,6 +250,7 @@ export function NowPage() {
     b => b.status === 'planned' && timeToMinutes(b.end_time!) < nowMinutes
   )
 
+  // The hero card shows the live block, or else the next one up
   const heroBlock = currentBlock ?? futureBlocks[0] ?? null
   const heroColor = heroBlock?.bucket_color ? accent(heroBlock.bucket_color) : 'var(--school)'
 
@@ -259,6 +269,7 @@ export function NowPage() {
   }
 
   const isLoading = todayHook.loading || yesterdayHook.loading || dayPlan.loading
+  // When the hero is "Up next" it is futureBlocks[0], so skip it in the Later list
   const laterBlocks = futureBlocks.slice(heroBlock && !currentBlock ? 1 : 0)
   const minutesLeft = currentBlock ? Math.round(timeToMinutes(currentBlock.end_time!) - nowMinutes) : 0
 

@@ -1,3 +1,7 @@
+/* Onboarding (/onboarding), shown to a signed-in user whose profile isn't
+ * onboarded yet. Three slides: welcome, pick 3 to 5 buckets (one per accent
+ * slot), then one chief goal per bucket. Everything is saved in one call to the
+ * complete_onboarding RPC so a half-finished setup can never be left behind. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
@@ -17,6 +21,7 @@ import { BrandMark } from '@/components/ui/BrandMark'
 type BucketDraft = { slot: AccentSlot; name: string }
 type GoalDraft   = { slot: AccentSlot; title: string; deadline: string }
 
+// The five base slots. Onboarding starts with all five and lets you remove down to 3.
 const SLOTS: AccentSlot[] = ['school', 'work', 'fitness', 'looks', 'hobby']
 
 const DEFAULT_NAMES: Record<AccentSlot, string> = {
@@ -37,6 +42,7 @@ const GOAL_HINTS: Record<AccentSlot, string> = {
   teal:    'e.g. Read 24 books by year end',
 }
 
+// Framer Motion variants: each step slides in from the right and out to the left
 const SLIDE = {
   enter:  { x: '100%', opacity: 0 },
   center: { x: 0,      opacity: 1 },
@@ -309,6 +315,8 @@ export function OnboardingPage() {
     setBuckets(prev => [...prev, { slot: nextSlot, name: DEFAULT_NAMES[nextSlot] }])
   }
 
+  // Builds one blank goal per chosen bucket (this also clears any goals typed
+  // before going back to edit buckets)
   function advanceToGoals() {
     setGoals(buckets.map(b => ({ slot: b.slot, title: '', deadline: '' })))
     setStep(2)

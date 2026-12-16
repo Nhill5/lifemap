@@ -1,3 +1,8 @@
+/*
+ * Every active bucket with its goals, sub-goals and this week's schedule-it
+ * progress (done vs. summed cadence). Only consumed by useBucketFills, which adds
+ * pace on top. Reads buckets, chief_goals, sub_goals and this week's done blocks.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -65,7 +70,8 @@ export function useBucketPanorama() {
       }
 
       const panorama: PanoramaBucket[] = buckets.map(bucket => {
-        // Query is ordered chief-first, so [0] is the chief when one exists.
+        // The query is ordered chief-first, so `goals` lists the chief first;
+        // the chief itself is still found by is_primary, not by position.
         const bucketGoals = chiefs.filter(c => c.bucket_id === bucket.id)
         const chiefGoal = bucketGoals.find(c => c.is_primary) ?? null
         const subGoals = subs.filter(s => s.bucket_id === bucket.id)

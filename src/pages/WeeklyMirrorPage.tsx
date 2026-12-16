@@ -1,3 +1,7 @@
+/* Weekly mirror (/mirror/weekly): the end-of-week review. Sections run in a
+ * fixed order on purpose: headline, panorama of buckets, the gap (named, never
+ * hidden), a journal line about it, the wins, one pattern, then planning next
+ * week, so it ends on wins and agency. Everything is computed in useWeeklyMirror. */
 import { useEffect, useState, type CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'

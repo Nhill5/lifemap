@@ -1,3 +1,9 @@
+/*
+ * Activity feed of what connected assistants (agent API keys) changed.
+ * Used by ActivityPage (/activity) and the ChangesCard on Today. Reads
+ * agent_actions (joined to api_keys for the key name) and undoes through the
+ * undo_agent_action RPC, which only covers block and task writes.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

@@ -1,3 +1,10 @@
+/*
+ * Food for a day: the active diet phase, meals, water and a 7-day history.
+ * Used by NutritionPage, the NutritionCard on Today and AddFoodSheet. Reads
+ * nutrition_plans, meals and water_logs; water goes through the add_water RPC.
+ * Meals are often written by an assistant (Muse), so status changes are guarded
+ * against stale screens.
+ */
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

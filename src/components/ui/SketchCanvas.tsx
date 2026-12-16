@@ -1,3 +1,5 @@
+/* Freehand sketch pad for bucket notes (BucketNotesPage). Uses the plain
+ * browser canvas API; BucketNotesPage saves the scene through useBucketNotes. */
 import { useRef, useEffect, useState, useCallback, type CSSProperties, type PointerEvent } from 'react'
 import type { SceneElement } from '@/hooks/useBucketNotes'
 
@@ -124,6 +126,9 @@ export function SketchCanvas({
     return -1
   }
 
+  // The scene lives in a ref so drawing doesn't re-render on every pointer move.
+  // commit() hands a copy to the parent (which saves it) and re-renders the
+  // toolbar so Undo and Clear enable correctly.
   function commit() {
     onChange([...sceneRef.current])
     force(n => n + 1)

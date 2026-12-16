@@ -1,3 +1,9 @@
+/*
+ * Rolling 14-day consistency score for the user and each bucket.
+ * Used by NowPage, BucketsPage (Life GPA pill) and BucketDetailPage. Reads done
+ * and missed blocks, committed day_plans and bucket states, then hands off to the
+ * pure computeConsistency in lib/consistency.ts (no streaks, parked buckets excluded).
+ */
 import { useState, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

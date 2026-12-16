@@ -1,9 +1,12 @@
+/* Inline SVG icon set (stroke icons, 24x24 viewBox, currentColor). Kept local
+ * instead of pulling in an icon library; an unknown name renders nothing. */
 interface IconProps {
   name: string
   size?: number
   stroke?: number
 }
 
+/** Renders the named icon at `size` px; `stroke` is the line width in viewBox units. */
 export function Icon({ name, size = 18, stroke = 1.8 }: IconProps) {
   const p = {
     width: size,

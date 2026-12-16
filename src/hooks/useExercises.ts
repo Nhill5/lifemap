@@ -1,3 +1,8 @@
+/*
+ * The exercise picker library for logging workouts.
+ * Used by WorkoutPage. Reads exercises (global starters where user_id is null,
+ * plus the user's own) and inserts new free-text ones.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'

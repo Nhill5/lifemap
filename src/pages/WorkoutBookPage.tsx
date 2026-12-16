@@ -1,3 +1,6 @@
+/* Workout book (/workouts): saved routines (templates) you can start, and the
+ * history of past sessions you can reopen and edit. Fed by useWorkoutHistory and
+ * useWorkoutTemplates; sessions themselves open in WorkoutPage. */
 import { useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
 import { Button } from '@/components/ui/Button'
@@ -12,6 +15,7 @@ const cardStyle: CSSProperties = {
   borderRadius: 'var(--r-md)', padding: '14px 16px',
 }
 
+/** One past session: name, date, counts, and its heaviest set. */
 function SessionRow({ w, onOpen }: { w: WorkoutSummary; onOpen: () => void }) {
   return (
     <button onClick={onOpen} style={{ ...cardStyle, width: '100%', textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
@@ -32,6 +36,7 @@ function SessionRow({ w, onOpen }: { w: WorkoutSummary; onOpen: () => void }) {
   )
 }
 
+/** One saved routine with Start and a two-tap remove. */
 function TemplateRow({ t, onStart, onDelete }: { t: TemplateSummary; onStart: () => void; onDelete: () => void }) {
   const [confirm, setConfirm] = useState(false)
   return (

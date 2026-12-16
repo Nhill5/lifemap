@@ -1,3 +1,11 @@
+/*
+ * One day's blocks, plus every write the day views make to them.
+ * Used by DayPage, NowPage, WeekPage, EveningMirrorPage, DayTimeline and WeekGrid.
+ * Reads blocks joined to tasks and sub_goals so each block carries its bucket's
+ * name and color; writes blocks and tasks. Assume-adherence: blocks start
+ * 'planned' and the evening mirror flips the rest to 'done', so only misses get
+ * logged by hand.
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/contexts/AuthContext'
@@ -57,6 +65,10 @@ function toRich(b: Block & { tasks: TaskRow | null; sub_goals: SubGoalRef }): Ri
   }
 }
 
+/**
+ * Blocks for one date, ordered by start time (untimed to-dos included).
+ * Dropped blocks are filtered out; 'moved' ones stay so the day can show them.
+ */
 export function useBlocks(date: string) {
   const { user } = useAuth()
   const [blocks, setBlocks] = useState<RichBlock[]>([])
@@ -151,6 +163,8 @@ export function useBlocks(date: string) {
     refetch()
   }
 
+  /** Carry a block to another day. Bumps the task's rollover_count, which Now
+   *  and Day surface ("Carried 3 times", a nudge to drop it) without penalty. */
   async function carryBlock(block: RichBlock, toDate: string) {
     await supabase.from('blocks').update({ date: toDate }).eq('id', block.id)
     if (block.task_id) {
@@ -162,6 +176,7 @@ export function useBlocks(date: string) {
     refetch()
   }
 
+  /** Let a block go: it leaves the day and stops counting, rather than being missed. */
   async function dropBlock(block: RichBlock) {
     await supabase.from('blocks').update({ status: 'dropped' }).eq('id', block.id)
     if (block.task_id) {

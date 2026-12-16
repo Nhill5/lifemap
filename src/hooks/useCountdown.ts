@@ -1,3 +1,8 @@
+/*
+ * Generic countdown timer state, with a chime at zero.
+ * Backs the RestTimer (between sets on WorkoutPage) and the app-wide FocusTimer.
+ * No database access.
+ */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { chime } from '@/lib/chime'
 
@@ -7,7 +12,7 @@ export interface Countdown {
   /** Seconds the current run started from (for progress %). */
   total: number
   running: boolean
-  /** True for one render-cycle's worth after hitting zero (until reset/start). */
+  /** True once the run hits zero; stays true until the next reset() or start(). */
   finished: boolean
   start: (seconds: number) => void
   pause: () => void

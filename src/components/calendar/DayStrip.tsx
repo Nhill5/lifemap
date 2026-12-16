@@ -1,3 +1,6 @@
+/* Week strip at the top of the Day screen (DayPage, /day): seven day buttons
+ * for the selected date's week, prev/next week arrows and a Today shortcut.
+ * Dots come from useWeekDots, one per bucket color with something planned. */
 import { accent } from '@/lib/accent'
 import { mondayOf } from '@/lib/week'
 import { isoOffset } from '@/hooks/useToday'

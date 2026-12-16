@@ -1,3 +1,8 @@
+/* Buckets screen (/buckets): the shelf of bucket "vessels" filled toward each
+ * chief goal, plus a detail panel for the selected one (12 weeks of bars and its
+ * steps). Data: useBucketFills (fill and pace), useBucketWeeks, useConsistency for
+ * the Life GPA pill, and useBucketAdmin for adding a bucket into a free accent slot.
+ * The selected bucket lives in the ?b= query param so it survives reloads. */
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -129,6 +134,7 @@ export function WeekBars({ counts, target, color, firstMonday }: { counts: numbe
   )
 }
 
+/** Sub-line under the selected goal: time left to its deadline, or the pace label when it has none. */
 function deadlineLine(r: BucketFillRow, today: string): string {
   const d = r.chiefGoal?.deadline
   if (!d) return r.paceLabel
@@ -139,6 +145,7 @@ function deadlineLine(r: BucketFillRow, today: string): string {
   return `By ${when} · ${left} left`
 }
 
+/** Shelf + detail for all buckets; the cap (5, or 6 with the teal slot) hides "Add". */
 export function BucketsPage() {
   const today = useToday()
   const { fills, loading, refetch } = useBucketFills()

@@ -1,3 +1,4 @@
+/* Small uppercase label above a section heading (the .eyebrow class). */
 import type { CSSProperties, ReactNode } from 'react'
 
 interface EyebrowProps {

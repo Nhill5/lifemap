@@ -1,3 +1,8 @@
+/* Recurrence for schedule-it sub-goals: writes one `blocks` row per matching
+ * weekday over a fixed horizon instead of expanding a rule at read time, so
+ * the Day and Week views only ever read plain blocks. Unlike most of lib/ this
+ * file talks to Supabase; it is called from useBucketDetail, useBucketAdmin
+ * and DayPage when a sub-goal is created, edited or deleted. */
 import { supabase } from '@/lib/supabase'
 import { isoOffset } from '@/hooks/useToday'
 import { addMinutes } from '@/hooks/useClock'

@@ -1,3 +1,7 @@
+/* Route guard used by App.tsx around every route except /login. Waits for the
+ * session and profile from AuthContext, sends signed-out users to /login, and
+ * routes anyone who hasn't finished onboarding to /onboarding (and back out
+ * once they have). */
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
@@ -8,6 +12,8 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { session, loading, profile, profileLoading, profileError, refreshProfile } = useAuth()
   const { pathname } = useLocation()
 
+  // Render nothing while auth or the profile is still loading, so the
+  // onboarding redirect below never fires on a half-loaded profile.
   if (loading) return null
   if (!session) return <Navigate to="/login" replace />
   if (profileLoading) return null

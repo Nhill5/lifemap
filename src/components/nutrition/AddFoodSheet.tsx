@@ -1,3 +1,6 @@
+/* Bottom sheet on the Nutrition screen (NutritionPage, /nutrition) for logging
+ * food you've already eaten. NutritionPage passes useNutrition's add function as
+ * onAdd; blank macro fields are saved as null, not zero. */
 import { useState, type FormEvent } from 'react'
 import { Sheet } from '@/components/ui/Sheet'
 import type { NewMeal } from '@/hooks/useNutrition'

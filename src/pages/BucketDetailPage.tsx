@@ -1,3 +1,9 @@
+/* Bucket detail (/buckets/:id), reached by tapping a bucket on the Buckets
+ * screen. Top to bottom: the chief-goal hero (outcome needle, weekly inputs,
+ * 14-day consistency, fill vessel), supporting goals, achieved history, steps,
+ * links to workouts and notes, track-it meters, schedule-it and track-it
+ * sub-goals, and "Retire this bucket". Most data comes from useBucketDetail;
+ * proposals (useProposals) power the "Schedule today" buttons. */
 import { useState, type CSSProperties } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { AppShell } from '@/components/layout/AppShell'
@@ -22,6 +28,7 @@ import { isPastDeadline, achievedLine, pastDeadlineLine } from '@/lib/goalLifecy
 import { celebrationFor } from '@/lib/celebrate'
 import { useCelebration } from '@/contexts/CelebrationContext'
 
+/** Order-insensitive equality for weekday lists (same helper as DayPage). */
 function sameSet(a: number[], b: number[]) {
   return a.length === b.length && [...a].sort().every((v, i) => v === [...b].sort()[i])
 }
@@ -80,6 +87,9 @@ function ConfirmPill({ label, confirmLabel, color, onConfirm }: {
 /*  Chief-goal editor                                                   */
 /* ------------------------------------------------------------------ */
 
+/* One form for every goal: edit the chief, add or edit a supporting goal, or
+ * replace one (pass chiefGoal={null} to start blank). Target, baseline and
+ * deadline are optional; they feed the pace math in lib/pace.ts. */
 function ChiefGoalEditor({
   chiefGoal, color, onSave, onCancel, heading = 'Chief goal', cta = 'Save chief goal',
 }: {
@@ -350,6 +360,9 @@ function AchievedList({ goals, color }: { goals: ChiefGoal[]; color: string }) {
 /*  Sub-goal form (add / edit)                                          */
 /* ------------------------------------------------------------------ */
 
+/* Schedule-it inputs either repeat on fixed weekdays (recurrence_days, cadence
+ * = number of days) or float as "N times per week" for you to place at
+ * planning time. Track-it inputs get a daily target and unit instead. */
 function SubGoalForm({
   initial, onSave, onCancel, goals,
 }: {
@@ -692,7 +705,8 @@ export function BucketDetailPage() {
   const proposalBySub: Record<string, Proposal> = {}
   for (const p of proposals.proposals) proposalBySub[p.subGoalId] = p
 
-  // Track-it meters from today's logs
+  // Track-it meters from today's logs. A numeric value fills against the daily
+  // target; with no value, a hit/close/miss rating stands in (100/60/0%).
   const meters: MeterData[] = trackSubs.map(s => {
     const log = detail.trackToday[s.id]
     const tgt = s.daily_target ?? 0
@@ -727,7 +741,9 @@ export function BucketDetailPage() {
     <AppShell>
       <BackBar to="/buckets" label="Buckets" />
 
-      {/* Chief-goal hero */}
+      {/* Chief-goal hero. The info column shows one of: the editor, the replace
+          editor, the live chief goal, a just-achieved victory lap, or the empty
+          state. The fill vessel sits beside it. */}
       <div
         className="bd-hero reveal"
         style={{ '--c': color, '--d': '0.05s' } as CSSProperties}
