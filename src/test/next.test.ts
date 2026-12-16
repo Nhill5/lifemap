@@ -321,6 +321,10 @@ describe('structure helpers', () => {
     expect(pickSlot('school', ['school'])).toBe('work')
     expect(pickSlot(undefined, [])).toBe('school')
     expect(pickSlot('looks', ['school', 'work', 'fitness', 'looks', 'hobby'])).toBeNull()
+    // teal is only offered to accounts allowed six
+    expect(pickSlot('teal', [])).toBe('school')
+    expect(pickSlot(undefined, ['school', 'work', 'fitness', 'looks', 'hobby'], 6)).toBe('teal')
+    expect(pickSlot('teal', [], 6)).toBe('teal')
   })
 
   it('daysLabel reads naturally', async () => {

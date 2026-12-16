@@ -38,7 +38,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import {
-  ACCENT_SLOTS, checkDate, checkNumber, checkText, checkTime, computeConsistency, computePace, daysLabel, decideNext,
+  ACCENT_SLOTS, DEFAULT_MAX_BUCKETS, checkDate, checkNumber, checkText, checkTime, computeConsistency, computePace, daysLabel, decideNext,
   DEFAULT_BUCKET_NAMES, deriveRating, fmt12, hhmm, isIsoDate, isoAdd, localParts, parseDays, pickSlot, rankMatches,
   recurrenceDates, recurrenceTimes, toMin, trimTime, UUID_RE, weekRange, weekdayOf,
   type BehindSubGoal, type Matchable, type NextBlock,
@@ -1195,8 +1195,10 @@ async function createBucket(ctx: Ctx) {
   const goal = b.goal == null ? null : goalFields(b.goal as Json, "goal.", true)
 
   const active = rows<{ color: string; sort_order: number }>(await own(ctx.uid, "buckets", "color, sort_order").is("archived_at", null))
-  const slot = active.length >= ACCENT_SLOTS.length ? null : pickSlot(b.slot as string | undefined, active.map(x => x.color))
-  if (!slot) throw new HttpError(409, "full", "You already have 5 buckets — archive one first.")
+  // The account's allowance: 5 by default, 6 when an admin has opened the teal slot.
+  const max = (ctx.profile.max_buckets as number | undefined) ?? DEFAULT_MAX_BUCKETS
+  const slot = active.length >= max ? null : pickSlot(b.slot as string | undefined, active.map(x => x.color), max)
+  if (!slot) throw new HttpError(409, "full", `You already have ${max} buckets — archive one first.`)
 
   const { data, error } = await svc.from("buckets").insert({
     user_id: ctx.uid, name: name || DEFAULT_BUCKET_NAMES[slot], color: slot, state: "steady",
@@ -1214,9 +1216,9 @@ async function createBucket(ctx: Ctx) {
     g = await insertOwn(ctx, "chief_goals", { ...goal, bucket_id: bucket.id, status: "active", is_primary: true }, GOAL_SNAP)
     changes.push({ table: "chief_goals", id: g.id, before: null, after: g })
   }
-  const left = ACCENT_SLOTS.length - active.length - 1
+  const left = max - active.length - 1
   const summary = `Created the ${bucket.name} bucket${g ? ` with the goal "${g.title}"` : ""}.` +
-    (left ? ` Room for ${plural(left, "more bucket")}.` : " That's all 5.") +
+    (left ? ` Room for ${plural(left, "more bucket")}.` : ` That's all ${max}.`) +
     (b.slot && b.slot !== slot ? ` (${b.slot} was taken, so it's ${slot}.)` : "")
   const action_id = await record(ctx, { summary, table: "buckets", id: bucket.id, changes, undoable: true })
   return { summary, data: { bucket, goal: g }, action_id }
@@ -1816,7 +1818,7 @@ Deno.serve(async (req: Request) => {
       if (!ref) bad("missing id in the path")
       if (ref!.length > 200) bad("id or match text too long")
     }
-    const res = await own(caller.uid, "profiles", "timezone, wake_time, sleep_time, accountability_dial", "id").maybeSingle()
+    const res = await own(caller.uid, "profiles", "timezone, wake_time, sleep_time, accountability_dial, max_buckets", "id").maybeSingle()
     if (res.error) throw new Error(res.error.message)
     const profile = (res.data ?? {}) as Json
     const tz = (profile.timezone as string) || "UTC"

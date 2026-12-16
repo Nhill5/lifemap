@@ -128,7 +128,7 @@ These shape your whole plan, so the spec tells assistants to **say what they're 
 
 | Endpoint | Body | Does |
 |---|---|---|
-| `POST /v1/buckets` | `name?`, `slot?` (`school`/`work`/`fitness`/`looks`/`hobby`), `goal?: {title, target_value?, baseline_value?, target_unit?, deadline?}` | Creates a life area, with its chief goal if `goal` is given. There's a limit of 5 buckets, one per colour slot; a taken slot falls back to the first free one; a sixth bucket is a **409**. |
+| `POST /v1/buckets` | `name?`, `slot?` (`school`/`work`/`fitness`/`looks`/`hobby`, plus `teal` on accounts allowed six), `goal?: {title, target_value?, baseline_value?, target_unit?, deadline?}` | Creates a life area, with its chief goal if `goal` is given. There's a limit of 5 buckets (6 if the account has the extra teal slot), one per colour slot; a taken slot falls back to the first free one; going past the limit is a **409**. |
 | `PATCH /v1/buckets/{ref}` | `name` | Renames it |
 | `POST /v1/buckets/{ref}/archive` | — | Retires it and clears its upcoming recurring blocks; past ones stay |
 | `POST /v1/goals` | `bucket`, `title`, `target_value?`, `baseline_value?`, `target_unit?`, `deadline?`, `make_chief?` | Adds a goal. A bucket's first goal becomes its chief. The suggested limit is 3 per bucket. |
