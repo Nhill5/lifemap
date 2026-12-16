@@ -45,7 +45,7 @@ There's no lint script. Tests live only in `src/test/**/*.test.ts` (node environ
 
 A REST API that lets assistants such as Muse read and change a user's LifeHub with a personal `lm_live_` key from Settings → Connected assistants. User-facing docs are in `docs/agent-api.md`; the public spec is served at `GET /v1/openapi.json`.
 
-- **Files:** `index.ts` (auth, routes, endpoints), `next.ts` (pure logic: now/next, name matching, validation, ports of `consistency`/`pace`), `openapi.ts` (the spec). `next.ts` and `openapi.ts` contain no Deno APIs, so vitest imports them directly.
+- **Files:** `index.ts` (route table + request handler), `core/` (`http`, `db` = the tenant-isolation helpers, `auth`, `context`, `queries`, `resolve`), `endpoints/` (one file per area: read, blocks, tasks, logging, workouts, structure, nutrition), `next.ts` (pure logic: now/next, name matching, validation, ports of `consistency`/`pace`), `openapi.ts` (the spec). `next.ts` and `openapi.ts` contain no Deno APIs, so vitest imports them directly. Keep `ROUTES` in `index.ts`: a test reads it as text. Typecheck with `deno check --node-modules-dir=none supabase/functions/agent-api/index.ts`. `supabase/README.md` maps the whole backend.
 - **Tenant isolation is the main risk.** The function runs on the service-role client, which bypasses RLS:
   - Reads go through `own()`, which pins `user_id`.
   - Inserts go through `insertOwn()` and updates through `updateOwn()`.
@@ -56,7 +56,7 @@ A REST API that lets assistants such as Muse read and change a user's LifeHub wi
 - **Auth and rate limiting** happen together in `agent_api_authenticate()`, a DB function callable only by service_role.
 - **Adding a route:** add it to `ROUTES` in `index.ts` and to `openapi.ts` (paths + `DOCUMENTED_ROUTES`). `src/test/next.test.ts` fails if the two disagree.
 - **Deploying:**
-  - Functions: Supabase MCP `deploy_edge_function` with `verify_jwt: false`, sending all three files.
+  - Functions: Supabase MCP `deploy_edge_function` with `verify_jwt: false`, sending every file (`index.ts`, `next.ts`, `openapi.ts`, `core/*.ts`, `endpoints/*.ts`).
   - Migrations: MCP `apply_migration`.
   - Don't use `supabase db push`: the remote migration history doesn't match the local files. The CLI's account also gets 403s for function deploys and for reading secrets.
 - **Tests:** `npx vitest run src/test/next.test.ts` (unit + spec) and `npx vitest run src/test/agent-api.test.ts`. The latter runs end to end against the live function with throwaway users and needs `SUPABASE_SERVICE_ROLE_KEY`.

@@ -1,3 +1,6 @@
+-- Web Push subscriptions: one row per browser/device that allowed
+-- notifications. send-notification and notify-dispatch read these.
+
 create table if not exists public.push_subscriptions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,

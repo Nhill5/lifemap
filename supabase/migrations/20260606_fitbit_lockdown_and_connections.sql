@@ -1,3 +1,6 @@
+-- Fitbit connections. OAuth tokens move behind the service role only (the
+-- browser can never read them), and fitbit_connections exposes the safe part
+-- (connected or not, last sync) to the owner.
 -- §22: Fitbit tokens are server-side only.
 drop policy if exists owner_only on public.fitbit_tokens;
 
